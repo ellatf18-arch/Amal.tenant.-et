@@ -25,6 +25,9 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
             return {
                 async query(text, params) {
                     executedQueries.push({ text, params });
+                    if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
+                        return { rows: [{ id: params?.[0] ?? '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 };
+                    }
                     if (text.includes('SELECT 1 FROM public.memberships')) {
                         return { rows: [{ '?column?': 1 }], rowCount: 1 };
                     }
@@ -45,13 +48,14 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
         await client.query('SELECT id FROM businesses');
     }, validBizId);
     assert.equal(executedQueries[0]?.text, 'BEGIN');
-    assert.equal(executedQueries[1]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
-    assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_user_id', $1, true)");
-    assert.deepEqual(executedQueries[2]?.params, [validUserId]);
-    assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
-    assert.deepEqual(executedQueries[3]?.params, [validBizId]);
-    assert.equal(executedQueries[4]?.text, 'SELECT id FROM businesses');
-    assert.equal(executedQueries[5]?.text, 'COMMIT');
+    assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1');
+    assert.equal(executedQueries[2]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
+    assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_user_id', $1, true)");
+    assert.deepEqual(executedQueries[3]?.params, [validUserId]);
+    assert.equal(executedQueries[4]?.text, "SELECT set_config('app.current_business_id', $1, true)");
+    assert.deepEqual(executedQueries[4]?.params, [validBizId]);
+    assert.equal(executedQueries[5]?.text, 'SELECT id FROM businesses');
+    assert.equal(executedQueries[6]?.text, 'COMMIT');
     assert.equal(releasedWithError, false);
     // Error inside transaction triggers ROLLBACK
     executedQueries.length = 0;
@@ -73,6 +77,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '005_amal_db_security_audit_remediation.sql',
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
+        '008_amal_least_privilege_grants_and_precheck_report.sql',
     ]);
     assert.equal(files[2]?.isDevSeed, true);
     // Mock in-memory migration tracking ledger
@@ -116,6 +121,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '005_amal_db_security_audit_remediation.sql',
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
+        '008_amal_least_privilege_grants_and_precheck_report.sql',
     ]);
     assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
     // Idempotent re-run applies nothing
@@ -132,6 +138,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '005_amal_db_security_audit_remediation.sql',
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
+        '008_amal_least_privilege_grants_and_precheck_report.sql',
     ]);
     // Refuses modified migration checksum instead of resetting schema
     ledger.set('001', {
@@ -157,8 +164,8 @@ test('withTenantTransaction rejects identity and tenant spoofing when membership
                     if (text.includes('SELECT 1 FROM public.memberships')) {
                         return { rows: [], rowCount: 0 };
                     }
-                    if (text.includes('SELECT is_platform_admin FROM public.users')) {
-                        return { rows: [{ is_platform_admin: false }], rowCount: 1 };
+                    if (text.includes('FROM public.users')) {
+                        return { rows: [{ id: '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 };
                     }
                     return { rows: [], rowCount: 0 };
                 },
@@ -169,5 +176,33 @@ test('withTenantTransaction rejects identity and tenant spoofing when membership
     };
     const db = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
     await assert.rejects(() => db.withTenantTransaction('11111111-1111-4111-8111-111111111111', async () => { }, '99999999-9999-4999-8999-999999999999'), /Unauthorized tenant context/i);
+});
+test('withTenantTransaction rejects platform admin spoofing when principal claims admin but database record is false', async () => {
+    const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+    const mockPool = {
+        async query() {
+            return { rows: [], rowCount: 0 };
+        },
+        async connect() {
+            return {
+                async query(text) {
+                    if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
+                        return { rows: [{ is_platform_admin: false }], rowCount: 1 };
+                    }
+                    return { rows: [], rowCount: 0 };
+                },
+                release() { },
+            };
+        },
+        async end() { },
+    };
+    const db = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
+    const spoofedPrincipal = {
+        userId: '11111111-1111-4111-8111-111111111111',
+        email: 'attacker@evil.com',
+        isPlatformAdmin: true,
+        sessionId: 'sess_123',
+    };
+    await assert.rejects(() => db.withTenantTransaction(spoofedPrincipal, async () => { }, '22222222-2222-4222-8222-222222222222'), /Identity spoofing detected/i);
 });
 //# sourceMappingURL=db-and-migrator.test.js.map

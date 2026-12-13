@@ -2,6 +2,7 @@ import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryRes
 import type { AppConfig } from '../config/env.js';
 import { ServiceUnavailableError } from '../errors/appError.js';
 import { sanitizeLogText, type StructuredLogger } from '../logging/logger.js';
+import type { AuthenticatedPrincipal } from '../security/authContext.js';
 
 export interface DatabaseHealthStatus {
   status: 'not_configured' | 'connected' | 'unreachable';
@@ -194,13 +195,17 @@ export class PostgresDatabasePool implements DatabasePool {
    * Executes a query block inside a transaction with RLS context (`app.current_user_id`
    * and optional `app.current_business_id`) bound strictly via `SET LOCAL` + `set_config`
    * so connection poolers (e.g., Neon PgBouncer) never leak tenant state across requests.
-   * Includes server-side membership authorization check to prevent identity/tenant spoofing.
+   * Binds database identity to a verified server-side authentication principal and enforces
+   * server-side membership / platform admin verification to prevent identity/tenant spoofing.
    */
   async withTenantTransaction<T>(
-    userId: string,
+    principal: AuthenticatedPrincipal | string,
     fn: (client: DatabaseClient) => Promise<T>,
     businessId: string | null = null,
   ): Promise<T> {
+    const userId = typeof principal === 'string' ? principal : principal.userId;
+    const claimedIsAdmin = typeof principal === 'object' ? principal.isPlatformAdmin : false;
+
     if (!UUID_REGEX.test(userId)) {
       throw new ServiceUnavailableError('Invalid user UUID context for tenant transaction');
     }
@@ -209,20 +214,29 @@ export class PostgresDatabasePool implements DatabasePool {
     }
 
     return this.withTransaction(async (client) => {
-      // If a businessId is requested, enforce server-side membership / platform admin verification
-      // to prevent client-supplied parameter tampering / identity spoofing.
+      // Query database user record to verify true db-backed identity and admin status
+      const userRes = await client.query(
+        'SELECT id, is_platform_admin FROM public.users WHERE id = $1',
+        [userId],
+      );
+      if (userRes.rowCount === 0) {
+        throw new Error('Unauthorized identity: user principal does not exist in database');
+      }
+      const dbIsAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
+
+      // Prevent forged platform admin claims
+      if (claimedIsAdmin && !dbIsAdmin) {
+        throw new Error('Identity spoofing detected: principal claims platform admin status but database record is false');
+      }
+
+      // If a businessId is requested, enforce server-side active membership or platform admin verification
       if (businessId !== null) {
-        const membershipRes = await client.query(
-          'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3',
-          [userId, businessId, 'ACTIVE'],
-        );
-        if (membershipRes.rowCount === 0) {
-          const userRes = await client.query(
-            'SELECT is_platform_admin FROM public.users WHERE id = $1',
-            [userId],
+        if (!dbIsAdmin) {
+          const membershipRes = await client.query(
+            'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3',
+            [userId, businessId, 'ACTIVE'],
           );
-          const isPlatformAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
-          if (!isPlatformAdmin) {
+          if (membershipRes.rowCount === 0) {
             throw new Error('Unauthorized tenant context: user is not an active member of the requested business');
           }
         }
