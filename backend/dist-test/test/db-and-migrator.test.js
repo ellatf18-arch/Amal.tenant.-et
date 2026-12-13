@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../src/config/env.js';
+import { loadMigrationFiles, runSafeMigrations } from '../src/db/migrator.js';
+import { PostgresDatabasePool } from '../src/db/pool.js';
+import { ServiceUnavailableError } from '../src/errors/appError.js';
+import { createStructuredLogger } from '../src/logging/logger.js';
+const silentLogger = createStructuredLogger('silent');
+test('PostgresDatabasePool handles unconfigured DB and transaction rollback safely', async () => {
+    const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+    const unconfigured = new PostgresDatabasePool(cfg.database, silentLogger);
+    assert.equal(unconfigured.isConfigured(), false);
+    const health = await unconfigured.checkHealth();
+    assert.equal(health.status, 'not_configured');
+    await assert.rejects(() => unconfigured.query('SELECT 1'), ServiceUnavailableError);
+    const executedQueries = [];
+    let releasedWithError;
+    const mockPool = {
+        async query() {
+            return { rows: [], rowCount: 0 };
+        },
+        async connect() {
+            return {
+                async query(text, params) {
+                    executedQueries.push({ text, params });
+                    return { rows: [], rowCount: 0 };
+                },
+                release(err) {
+                    releasedWithError = Boolean(err);
+                },
+            };
+        },
+        async end() { },
+    };
+    const dbWithMock = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
+    // Tenant transaction sets transaction-local RLS GUCs cleanly
+    const validUserId = '11111111-1111-4111-8111-111111111111';
+    const validBizId = '22222222-2222-4222-8222-222222222222';
+    await dbWithMock.withTenantTransaction(validUserId, async (client) => {
+        await client.query('SELECT id FROM businesses');
+    }, validBizId);
+    assert.equal(executedQueries[0]?.text, 'BEGIN');
+    assert.equal(executedQueries[1]?.text, "SELECT set_config('app.current_user_id', $1, true)");
+    assert.deepEqual(executedQueries[1]?.params, [validUserId]);
+    assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_business_id', $1, true)");
+    assert.deepEqual(executedQueries[2]?.params, [validBizId]);
+    assert.equal(executedQueries[3]?.text, 'SELECT id FROM businesses');
+    assert.equal(executedQueries[4]?.text, 'COMMIT');
+    assert.equal(releasedWithError, false);
+    // Error inside transaction triggers ROLLBACK
+    executedQueries.length = 0;
+    await assert.rejects(() => dbWithMock.withTransaction(async () => {
+        throw new Error('simulated failure');
+    }), /simulated failure/);
+    assert.equal(executedQueries[0]?.text, 'BEGIN');
+    assert.equal(executedQueries[1]?.text, 'ROLLBACK');
+    assert.equal(releasedWithError, true);
+});
+test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in prod, and detect checksum drift', async () => {
+    const migrationsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../db/migrations');
+    const files = await loadMigrationFiles(migrationsDir);
+    assert.deepEqual(files.map((f) => f.filename), [
+        '001_initial_amal_schema.sql',
+        '002_rls_policies.sql',
+        '003_seed_dev.sql',
+        '004_migration_tracking_and_security_hardening.sql',
+    ]);
+    assert.equal(files[2]?.isDevSeed, true);
+    // Mock in-memory migration tracking ledger
+    const ledger = new Map();
+    const mockPool = {
+        async query(text) {
+            if (text.startsWith('SELECT version, filename, checksum_sha256 FROM public.schema_migrations')) {
+                return { rows: [...ledger.values()], rowCount: ledger.size };
+            }
+            return { rows: [], rowCount: 0 };
+        },
+        async connect() {
+            return {
+                async query(text, params) {
+                    if (text.startsWith('INSERT INTO public.schema_migrations') && params) {
+                        ledger.set(String(params[0]), {
+                            version: String(params[0]),
+                            filename: String(params[1]),
+                            checksum_sha256: String(params[2]),
+                        });
+                    }
+                    return { rows: [], rowCount: 0 };
+                },
+                release() { },
+            };
+        },
+        async end() { },
+    };
+    const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+    const db = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
+    // Production run skips 003_seed_dev.sql automatically
+    const firstRun = await runSafeMigrations(db, silentLogger, {
+        migrationsDir,
+        nodeEnv: 'production',
+        includeDevSeed: false,
+    });
+    assert.deepEqual(firstRun.applied, [
+        '001_initial_amal_schema.sql',
+        '002_rls_policies.sql',
+        '004_migration_tracking_and_security_hardening.sql',
+    ]);
+    assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
+    // Idempotent re-run applies nothing
+    const secondRun = await runSafeMigrations(db, silentLogger, {
+        migrationsDir,
+        nodeEnv: 'production',
+        includeDevSeed: false,
+    });
+    assert.deepEqual(secondRun.applied, []);
+    assert.deepEqual(secondRun.alreadyApplied, [
+        '001_initial_amal_schema.sql',
+        '002_rls_policies.sql',
+        '004_migration_tracking_and_security_hardening.sql',
+    ]);
+    // Refuses modified migration checksum instead of resetting schema
+    ledger.set('001', {
+        version: '001',
+        filename: '001_initial_amal_schema.sql',
+        checksum_sha256: 'tampered_checksum',
+    });
+    await assert.rejects(() => runSafeMigrations(db, silentLogger, {
+        migrationsDir,
+        nodeEnv: 'production',
+        includeDevSeed: false,
+    }), /checksum mismatch/i);
+});
+//# sourceMappingURL=db-and-migrator.test.js.map

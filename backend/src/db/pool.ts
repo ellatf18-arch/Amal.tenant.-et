@@ -1,0 +1,222 @@
+import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import type { AppConfig } from '../config/env.js';
+import { ServiceUnavailableError } from '../errors/appError.js';
+import { sanitizeLogText, type StructuredLogger } from '../logging/logger.js';
+
+export interface DatabaseHealthStatus {
+  status: 'not_configured' | 'connected' | 'unreachable';
+  configured: boolean;
+  required: boolean;
+  latencyMs: number | null;
+  detail: string;
+}
+
+export interface DatabaseClient {
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: ReadonlyArray<unknown>,
+  ): Promise<QueryResult<T>>;
+}
+
+export interface DatabasePool {
+  isConfigured(): boolean;
+  checkHealth(): Promise<DatabaseHealthStatus>;
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: ReadonlyArray<unknown>,
+  ): Promise<QueryResult<T>>;
+  withTransaction<T>(fn: (client: DatabaseClient) => Promise<T>): Promise<T>;
+  withTenantTransaction<T>(
+    userId: string,
+    fn: (client: DatabaseClient) => Promise<T>,
+    businessId?: string | null,
+  ): Promise<T>;
+  close(): Promise<void>;
+}
+
+export interface PgPoolLike {
+  query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params?: unknown[],
+  ): Promise<QueryResult<T>>;
+  connect(): Promise<
+    Pick<PoolClient, 'query' | 'release'>
+  >;
+  end(): Promise<void>;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function buildPgPoolConfig(dbConfig: AppConfig['database']): PoolConfig {
+  if (!dbConfig.url) {
+    throw new ServiceUnavailableError('Database connection string is not configured');
+  }
+
+  const ssl =
+    dbConfig.sslMode === 'disable'
+      ? false
+      : dbConfig.sslMode === 'verify-full'
+        ? { rejectUnauthorized: true }
+        : { rejectUnauthorized: false };
+
+  return {
+    connectionString: dbConfig.url,
+    max: dbConfig.poolMax,
+    connectionTimeoutMillis: dbConfig.connectTimeoutMs,
+    idleTimeoutMillis: 30_000,
+    ssl,
+    options: `-c statement_timeout=${dbConfig.statementTimeoutMs}`,
+    application_name: 'amal-backend',
+  };
+}
+
+export class PostgresDatabasePool implements DatabasePool {
+  private readonly pool: PgPoolLike | null;
+  private readonly required: boolean;
+  private readonly logger: StructuredLogger;
+
+  constructor(
+    dbConfig: AppConfig['database'],
+    logger: StructuredLogger,
+    injectedPool?: PgPoolLike | null,
+  ) {
+    this.required = dbConfig.required;
+    this.logger = logger;
+    if (injectedPool !== undefined) {
+      this.pool = injectedPool;
+    } else if (dbConfig.url) {
+      const pgPool = new Pool(buildPgPoolConfig(dbConfig));
+      pgPool.on('error', (err) => {
+        this.logger.error('pg_pool_idle_client_error', {
+          message: sanitizeLogText(err.message),
+        });
+      });
+      this.pool = pgPool;
+    } else {
+      this.pool = null;
+    }
+  }
+
+  isConfigured(): boolean {
+    return this.pool !== null;
+  }
+
+  async checkHealth(): Promise<DatabaseHealthStatus> {
+    if (!this.pool) {
+      return {
+        status: 'not_configured',
+        configured: false,
+        required: this.required,
+        latencyMs: null,
+        detail: 'DATABASE_URL is not configured',
+      };
+    }
+
+    const start = performance.now();
+    try {
+      await this.pool.query('SELECT 1 AS ok');
+      return {
+        status: 'connected',
+        configured: true,
+        required: this.required,
+        latencyMs: Math.round((performance.now() - start) * 100) / 100,
+        detail: 'PostgreSQL connection healthy',
+      };
+    } catch (err) {
+      const safeMsg = err instanceof Error ? sanitizeLogText(err.message) : 'Connection failed';
+      this.logger.warn('database_health_probe_failed', { reason: safeMsg });
+      return {
+        status: 'unreachable',
+        configured: true,
+        required: this.required,
+        latencyMs: Math.round((performance.now() - start) * 100) / 100,
+        detail: 'Database connection check failed',
+      };
+    }
+  }
+
+  async query<T extends QueryResultRow = QueryResultRow>(
+    text: string,
+    params: ReadonlyArray<unknown> = [],
+  ): Promise<QueryResult<T>> {
+    if (!this.pool) {
+      throw new ServiceUnavailableError('Database connection is not configured');
+    }
+    try {
+      return await this.pool.query<T>(text, [...params]);
+    } catch (err) {
+      const safeMsg = err instanceof Error ? sanitizeLogText(err.message) : 'Query error';
+      this.logger.error('database_query_failed', { reason: safeMsg });
+      throw new ServiceUnavailableError('Database operation unavailable');
+    }
+  }
+
+  async withTransaction<T>(fn: (client: DatabaseClient) => Promise<T>): Promise<T> {
+    if (!this.pool) {
+      throw new ServiceUnavailableError('Database connection is not configured');
+    }
+
+    let client: Pick<PoolClient, 'query' | 'release'>;
+    try {
+      client = await this.pool.connect();
+    } catch (err) {
+      const safeMsg = err instanceof Error ? sanitizeLogText(err.message) : 'Connect error';
+      this.logger.error('database_connect_failed', { reason: safeMsg });
+      throw new ServiceUnavailableError('Could not acquire database connection');
+    }
+
+    let releaseErr = false;
+    try {
+      await client.query('BEGIN');
+      const wrappedClient: DatabaseClient = {
+        query: <R extends QueryResultRow = QueryResultRow>(
+          text: string,
+          params: ReadonlyArray<unknown> = [],
+        ) => client.query<R>(text, [...params]),
+      };
+      const result = await fn(wrappedClient);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      releaseErr = true;
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Ignore rollback failure on broken socket; client will be destroyed via release(true).
+      }
+      throw err;
+    } finally {
+      client.release(releaseErr);
+    }
+  }
+
+  /**
+   * Executes a query block inside a transaction with RLS context (`app.current_user_id`
+   * and optional `app.current_business_id`) bound strictly via `SET LOCAL` + `set_config`
+   * so connection poolers (e.g., Neon PgBouncer) never leak tenant state across requests.
+   */
+  async withTenantTransaction<T>(
+    userId: string,
+    fn: (client: DatabaseClient) => Promise<T>,
+    businessId: string | null = null,
+  ): Promise<T> {
+    if (!UUID_REGEX.test(userId)) {
+      throw new ServiceUnavailableError('Invalid user UUID context for tenant transaction');
+    }
+    if (businessId !== null && !UUID_REGEX.test(businessId)) {
+      throw new ServiceUnavailableError('Invalid business UUID context for tenant transaction');
+    }
+
+    return this.withTransaction(async (client) => {
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
+      await client.query("SELECT set_config('app.current_business_id', $1, true)", [businessId ?? '']);
+      return fn(client);
+    });
+  }
+
+  async close(): Promise<void> {
+    if (this.pool) {
+      await this.pool.end();
+    }
+  }
+}
