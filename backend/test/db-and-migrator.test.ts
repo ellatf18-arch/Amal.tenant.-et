@@ -31,6 +31,9 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
       return {
         async query(text: string, params?: unknown[]) {
           executedQueries.push({ text, params });
+          if (text.includes('SELECT 1 FROM public.memberships')) {
+            return { rows: [{ '?column?': 1 }], rowCount: 1 } as unknown as QueryResult;
+          }
           return { rows: [], rowCount: 0 } as unknown as QueryResult;
         },
         release(err?: boolean | Error) {
@@ -59,12 +62,13 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
   );
 
   assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, "SELECT set_config('app.current_user_id', $1, true)");
-  assert.deepEqual(executedQueries[1]?.params, [validUserId]);
-  assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_business_id', $1, true)");
-  assert.deepEqual(executedQueries[2]?.params, [validBizId]);
-  assert.equal(executedQueries[3]?.text, 'SELECT id FROM businesses');
-  assert.equal(executedQueries[4]?.text, 'COMMIT');
+  assert.equal(executedQueries[1]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
+  assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_user_id', $1, true)");
+  assert.deepEqual(executedQueries[2]?.params, [validUserId]);
+  assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
+  assert.deepEqual(executedQueries[3]?.params, [validBizId]);
+  assert.equal(executedQueries[4]?.text, 'SELECT id FROM businesses');
+  assert.equal(executedQueries[5]?.text, 'COMMIT');
   assert.equal(releasedWithError, false);
 
   // Error inside transaction triggers ROLLBACK
@@ -94,6 +98,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
       '004_migration_tracking_and_security_hardening.sql',
       '005_amal_db_security_audit_remediation.sql',
       '006_amal_db_security_role_and_constraints_correction.sql',
+      '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
     ],
   );
   assert.equal(files[2]?.isDevSeed, true);
@@ -144,6 +149,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '004_migration_tracking_and_security_hardening.sql',
     '005_amal_db_security_audit_remediation.sql',
     '006_amal_db_security_role_and_constraints_correction.sql',
+    '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
   ]);
   assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
 
@@ -160,6 +166,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '004_migration_tracking_and_security_hardening.sql',
     '005_amal_db_security_audit_remediation.sql',
     '006_amal_db_security_role_and_constraints_correction.sql',
+    '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
   ]);
 
   // Refuses modified migration checksum instead of resetting schema
@@ -176,5 +183,45 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         includeDevSeed: false,
       }),
     /checksum mismatch/i,
+  );
+});
+
+test('withTenantTransaction rejects identity and tenant spoofing when membership is inactive/missing', async () => {
+  const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+  const mockPool: PgPoolLike = {
+    async query() {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult;
+    },
+    async connect() {
+      return {
+        async query(text: string) {
+          if (text.includes('SELECT 1 FROM public.memberships')) {
+            return { rows: [], rowCount: 0 };
+          }
+          if (text.includes('SELECT is_platform_admin FROM public.users')) {
+            return { rows: [{ is_platform_admin: false }], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+        release() {},
+      } as never;
+    },
+    async end() {},
+  };
+
+  const db = new PostgresDatabasePool(
+    { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
+    silentLogger,
+    mockPool,
+  );
+
+  await assert.rejects(
+    () =>
+      db.withTenantTransaction(
+        '11111111-1111-4111-8111-111111111111',
+        async () => {},
+        '99999999-9999-4999-8999-999999999999',
+      ),
+    /Unauthorized tenant context/i,
   );
 });

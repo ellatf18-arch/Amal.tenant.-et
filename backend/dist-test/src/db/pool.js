@@ -134,6 +134,7 @@ export class PostgresDatabasePool {
      * Executes a query block inside a transaction with RLS context (`app.current_user_id`
      * and optional `app.current_business_id`) bound strictly via `SET LOCAL` + `set_config`
      * so connection poolers (e.g., Neon PgBouncer) never leak tenant state across requests.
+     * Includes server-side membership authorization check to prevent identity/tenant spoofing.
      */
     async withTenantTransaction(userId, fn, businessId = null) {
         if (!UUID_REGEX.test(userId)) {
@@ -143,10 +144,35 @@ export class PostgresDatabasePool {
             throw new ServiceUnavailableError('Invalid business UUID context for tenant transaction');
         }
         return this.withTransaction(async (client) => {
+            // If a businessId is requested, enforce server-side membership / platform admin verification
+            // to prevent client-supplied parameter tampering / identity spoofing.
+            if (businessId !== null) {
+                const membershipRes = await client.query('SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3', [userId, businessId, 'ACTIVE']);
+                if (membershipRes.rowCount === 0) {
+                    const userRes = await client.query('SELECT is_platform_admin FROM public.users WHERE id = $1', [userId]);
+                    const isPlatformAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
+                    if (!isPlatformAdmin) {
+                        throw new Error('Unauthorized tenant context: user is not an active member of the requested business');
+                    }
+                }
+            }
             await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
             await client.query("SELECT set_config('app.current_business_id', $1, true)", [businessId ?? '']);
             return fn(client);
         });
+    }
+    /**
+     * Inspects the active PostgreSQL connection role and runtime GUC context.
+     */
+    async getRuntimeSecurityContext() {
+        const res = await this.query('SELECT current_user::TEXT AS db_current_user, session_user::TEXT AS db_session_user, NULLIF(current_setting(\'app.current_user_id\', true), \'\')::TEXT AS app_user_id, NULLIF(current_setting(\'app.current_business_id\', true), \'\')::TEXT AS app_business_id');
+        const row = res.rows[0];
+        return {
+            currentUser: row?.db_current_user ?? 'unknown',
+            sessionUser: row?.db_session_user ?? 'unknown',
+            appUserId: row?.app_user_id ?? null,
+            appBusinessId: row?.app_business_id ?? null,
+        };
     }
     async close() {
         if (this.pool) {
