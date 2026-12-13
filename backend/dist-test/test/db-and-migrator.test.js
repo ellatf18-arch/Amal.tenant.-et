@@ -66,6 +66,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '002_rls_policies.sql',
         '003_seed_dev.sql',
         '004_migration_tracking_and_security_hardening.sql',
+        '005_amal_db_security_audit_remediation.sql',
     ]);
     assert.equal(files[2]?.isDevSeed, true);
     // Mock in-memory migration tracking ledger
@@ -106,6 +107,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '001_initial_amal_schema.sql',
         '002_rls_policies.sql',
         '004_migration_tracking_and_security_hardening.sql',
+        '005_amal_db_security_audit_remediation.sql',
     ]);
     assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
     // Idempotent re-run applies nothing
@@ -119,6 +121,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '001_initial_amal_schema.sql',
         '002_rls_policies.sql',
         '004_migration_tracking_and_security_hardening.sql',
+        '005_amal_db_security_audit_remediation.sql',
     ]);
     // Refuses modified migration checksum instead of resetting schema
     ledger.set('001', {
