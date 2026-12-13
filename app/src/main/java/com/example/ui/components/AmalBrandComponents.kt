@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
 import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Inbox
@@ -254,6 +255,7 @@ fun PrototypeTopBar(
   onOpenSettings: () -> Unit,
   onOpenBlueprints: () -> Unit,
   onOpenStateSimulator: () -> Unit,
+  onOpenAiHub: (() -> Unit)? = null,
 ) {
   Column(
     modifier = Modifier
@@ -387,6 +389,34 @@ fun PrototypeTopBar(
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = if (uiStateMode != UiStateMode.NORMAL) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
           )
+        }
+      }
+      if (onOpenAiHub != null) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = GoldSoft,
+          border = BorderStroke(1.dp, Gold),
+          modifier = Modifier
+            .clickable { onOpenAiHub() }
+            .testTag("open_ai_assistant_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AutoAwesome,
+              contentDescription = "Open AMAL AI Assistant and Jimma Map",
+              tint = GoldDarkText,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(
+              text = AmalStrings.get(language, "ai_hub_title"),
+              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+              color = GoldDarkText,
+            )
+          }
         }
       }
     }
@@ -645,8 +675,9 @@ private fun SessionExpiredScreen(language: AppLanguage, onSignIn: () -> Unit) {
 fun GenuineQrCodeCanvas(
   publicUrl: String,
   modifier: Modifier = Modifier,
+  ecLevel: com.example.util.QrErrorCorrection = com.example.util.QrErrorCorrection.M,
 ) {
-  val matrix = remember(publicUrl) { QrCodeEncoder.encode(publicUrl) }
+  val matrix = remember(publicUrl, ecLevel) { QrCodeEncoder.encode(publicUrl, ecLevel) }
   Box(
     modifier = modifier
       .clip(RoundedCornerShape(16.dp))

@@ -110,6 +110,7 @@ fun CustomerExperienceScreen(
   onLogout: () -> Unit,
   onOpenSettings: () -> Unit,
   onShowToast: (String) -> Unit,
+  onOpenInAppMap: ((String) -> Unit)? = null,
 ) {
   val selectedStorefront = storefronts.find { it.id == selectedBusinessId || it.slug == selectedBusinessId }
 
@@ -137,6 +138,7 @@ fun CustomerExperienceScreen(
       onBackToDirectory = { onSelectBusiness(null, null) },
       onToggleFavorite = { itemId -> onToggleFavorite(selectedStorefront.id, itemId) },
       onShowToast = onShowToast,
+      onOpenInAppMap = { onOpenInAppMap?.invoke(selectedStorefront.id) },
     )
   }
 }
@@ -531,6 +533,7 @@ private fun StorefrontMenuView(
   onBackToDirectory: () -> Unit,
   onToggleFavorite: (String) -> Unit,
   onShowToast: (String) -> Unit,
+  onOpenInAppMap: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   var searchQuery by remember { mutableStateOf("") }
@@ -647,10 +650,13 @@ private fun StorefrontMenuView(
               }
             }
             OutlinedButton(
-              onClick = { ExternalIntents.openMap(context, storefront.address, storefront.name) },
+              onClick = {
+                if (onOpenInAppMap != null) onOpenInAppMap()
+                else ExternalIntents.openMap(context, storefront.address, storefront.name)
+              },
               border = BorderStroke(1.dp, Mint),
               colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-              modifier = Modifier.height(48.dp),
+              modifier = Modifier.height(48.dp).testTag("storefront_map_button"),
             ) {
               Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(4.dp))

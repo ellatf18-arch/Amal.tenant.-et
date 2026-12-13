@@ -59,6 +59,7 @@ import com.example.model.PaymentReviewItem
 import com.example.model.PhaseTag
 import com.example.model.SupportAccessGrant
 import com.example.model.UserSession
+import com.example.ui.components.AdminQrPreviewCard
 import com.example.ui.components.PhaseBadge
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.ForestCard
@@ -73,6 +74,7 @@ import com.example.util.Formatters
 
 enum class AdminSubTab(val label: String) {
   OVERVIEW("Overview"),
+  QR_LINKS("QR Linker"),
   TENANTS_CONFIG("Tenants (Metadata)"),
   PAYMENTS("Payment Queue"),
   SUPPORT_ACCESS("Dual Support Access"),
@@ -97,6 +99,8 @@ fun PlatformAdminScreen(
   onApproveSupportAccess: (String) -> Unit,
   onReadSnapshotWithGrant: (String, String) -> Unit,
   onEndSupportAccess: (String) -> Unit,
+  onOpenStorefrontMenu: (businessId: String, tableLabel: String?) -> Unit = { _, _ -> },
+  onShowToast: (String) -> Unit = {},
 ) {
   if (session == null || !session.isPlatformAdmin) {
     WorkspaceAuthRequiredCard(
@@ -110,6 +114,9 @@ fun PlatformAdminScreen(
   var activeTab by remember { mutableStateOf(AdminSubTab.OVERVIEW) }
   var tenantQuery by remember { mutableStateOf("") }
   var auditFilter by remember { mutableStateOf("") }
+  var selectedQrBusinessId by remember(tenants) {
+    mutableStateOf(tenants.firstOrNull()?.businessId ?: "kebena")
+  }
 
   Column(modifier = Modifier.fillMaxSize()) {
     Row(
@@ -129,40 +136,60 @@ fun PlatformAdminScreen(
     }
 
     LazyColumn(
-      modifier = Modifier.fillMaxSize(),
+      modifier = Modifier.fillMaxSize().testTag("admin_content_list"),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       when (activeTab) {
-        AdminSubTab.OVERVIEW -> item {
-          val pendingPayments = paymentQueue.count { it.status == "PENDING_REVIEW" }
-          val activeGrants = supportGrants.count { it.status == "ACTIVE" && it.expiresAtMillis > nowMillis }
-          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("AMAL Platform Control Room (${session.email})", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              AdminKpi("Tenants", "${tenants.size}", "${tenants.count { !it.isDemo }} live · ${tenants.count { it.isDemo }} demo", Modifier.weight(1f))
-              AdminKpi("Pending Payments", "$pendingPayments", "Manual bank queue", Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-              AdminKpi("Active Grants", "$activeGrants", "Dual-controlled", Modifier.weight(1f))
-              AdminKpi("Audit Events", "${auditLog.size}", "Immutable log", Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              Button(
-                onClick = { activeTab = AdminSubTab.PAYMENTS },
-                colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = GoldDarkText),
-                modifier = Modifier.weight(1f).height(48.dp),
-              ) {
-                Text("Payment Queue ($pendingPayments)", fontWeight = FontWeight.Bold)
+        AdminSubTab.OVERVIEW -> {
+          item {
+            val pendingPayments = paymentQueue.count { it.status == "PENDING_REVIEW" }
+            val activeGrants = supportGrants.count { it.status == "ACTIVE" && it.expiresAtMillis > nowMillis }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Text("AMAL Platform Control Room (${session.email})", style = MaterialTheme.typography.titleLarge, color = Color.White)
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdminKpi("Tenants", "${tenants.size}", "${tenants.count { !it.isDemo }} live · ${tenants.count { it.isDemo }} demo", Modifier.weight(1f))
+                AdminKpi("Pending Payments", "$pendingPayments", "Manual bank queue", Modifier.weight(1f))
               }
-              OutlinedButton(
-                onClick = { activeTab = AdminSubTab.SUPPORT_ACCESS },
-                modifier = Modifier.weight(1f).height(48.dp),
-              ) {
-                Text("Support Access")
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdminKpi("Active Grants", "$activeGrants", "Dual-controlled", Modifier.weight(1f))
+                AdminKpi("Audit Events", "${auditLog.size}", "Immutable log", Modifier.weight(1f))
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                  onClick = { activeTab = AdminSubTab.PAYMENTS },
+                  colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = GoldDarkText),
+                  modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                  Text("Payment Queue ($pendingPayments)", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                  onClick = { activeTab = AdminSubTab.SUPPORT_ACCESS },
+                  modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                  Text("Support Access")
+                }
               }
             }
           }
+          item {
+            AdminQrPreviewCard(
+              tenants = tenants,
+              selectedBusinessId = selectedQrBusinessId,
+              onSelectBusinessId = { selectedQrBusinessId = it },
+              onOpenStorefrontMenu = onOpenStorefrontMenu,
+              onShowToast = onShowToast,
+            )
+          }
+        }
+        AdminSubTab.QR_LINKS -> item {
+          AdminQrPreviewCard(
+            tenants = tenants,
+            selectedBusinessId = selectedQrBusinessId,
+            onSelectBusinessId = { selectedQrBusinessId = it },
+            onOpenStorefrontMenu = onOpenStorefrontMenu,
+            onShowToast = onShowToast,
+          )
         }
         AdminSubTab.TENANTS_CONFIG -> {
           item {
@@ -188,13 +215,26 @@ fun PlatformAdminScreen(
           }
           items(tenants.filter { it.name.contains(tenantQuery, ignoreCase = true) }, key = { it.businessId }) { t ->
             Surface(shape = RoundedCornerShape(16.dp), color = ForestCard, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-              Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
                 Column(modifier = Modifier.weight(1f)) {
                   Text(t.name, style = MaterialTheme.typography.titleSmall, color = Color.White)
                   Text("${t.categoryEn} · /m/${t.slug} · ${t.status.name}", style = MaterialTheme.typography.bodySmall, color = TextMutedOnForest)
                 }
                 Surface(shape = RoundedCornerShape(8.dp), color = Mint.copy(alpha = 0.2f)) {
                   Text(t.plan.displayName, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = Mint, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+                OutlinedButton(
+                  onClick = {
+                    selectedQrBusinessId = t.businessId
+                    activeTab = AdminSubTab.QR_LINKS
+                  },
+                  modifier = Modifier.height(48.dp).testTag("admin_tenant_qr_btn_${t.businessId}"),
+                ) {
+                  Text("QR", color = Gold)
                 }
               }
             }

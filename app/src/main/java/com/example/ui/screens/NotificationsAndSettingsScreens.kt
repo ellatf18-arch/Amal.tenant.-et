@@ -445,6 +445,7 @@ fun SettingsScreen(
   onOpenStateSimulator: () -> Unit,
   onOpenBlueprints: () -> Unit,
   onReplayOnboarding: () -> Unit,
+  cloudAccountContent: (@Composable () -> Unit)? = null,
 ) {
   BackHandler { onClose() }
   val session = state.session
@@ -627,6 +628,13 @@ fun SettingsScreen(
                 }
               }
             }
+          }
+        }
+
+        // Google Cloud Sync Card (when Firebase is configured)
+        if (cloudAccountContent != null) {
+          item {
+            cloudAccountContent()
           }
         }
 

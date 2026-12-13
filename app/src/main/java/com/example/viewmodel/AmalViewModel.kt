@@ -24,6 +24,7 @@ import com.example.model.SubscriptionPlan
 import com.example.model.SupportAccessGrant
 import com.example.model.UiStateMode
 import com.example.model.UserSession
+import com.example.ui.screens.AmalAiHubTab
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,9 @@ data class AmalUiState(
   val showOnboarding: Boolean = false,
   val showNotifications: Boolean = false,
   val showSettings: Boolean = false,
+  val showAiHub: Boolean = false,
+  val aiHubInitialTab: AmalAiHubTab = AmalAiHubTab.CHAT,
+  val aiHubFocusBusinessId: String? = null,
   val notificationsEnabled: Boolean = true,
   val currentExperience: ExperienceArea = ExperienceArea.PUBLIC,
   val showAuthGate: Boolean = false,
@@ -184,6 +188,7 @@ class AmalViewModel(
           activeBlueprint = null,
           showNotifications = false,
           showSettings = false,
+          showAiHub = false,
           authError = null,
         )
       }
@@ -195,6 +200,7 @@ class AmalViewModel(
           activeBlueprint = null,
           showNotifications = false,
           showSettings = false,
+          showAiHub = false,
         )
       }
     }
@@ -217,13 +223,14 @@ class AmalViewModel(
         showOnboarding = true,
         showSettings = false,
         showNotifications = false,
+        showAiHub = false,
         activeBlueprint = null,
       )
     }
   }
 
   fun openNotifications() {
-    _uiState.update { it.copy(showNotifications = true, showSettings = false, activeBlueprint = null) }
+    _uiState.update { it.copy(showNotifications = true, showSettings = false, showAiHub = false, activeBlueprint = null) }
   }
 
   fun closeNotifications() {
@@ -231,11 +238,28 @@ class AmalViewModel(
   }
 
   fun openSettings() {
-    _uiState.update { it.copy(showSettings = true, showNotifications = false, activeBlueprint = null) }
+    _uiState.update { it.copy(showSettings = true, showNotifications = false, showAiHub = false, activeBlueprint = null) }
   }
 
   fun closeSettings() {
     _uiState.update { it.copy(showSettings = false) }
+  }
+
+  fun openAiHub(tab: AmalAiHubTab = AmalAiHubTab.CHAT, focusBusinessId: String? = null) {
+    _uiState.update {
+      it.copy(
+        showAiHub = true,
+        aiHubInitialTab = tab,
+        aiHubFocusBusinessId = focusBusinessId,
+        showNotifications = false,
+        showSettings = false,
+        activeBlueprint = null,
+      )
+    }
+  }
+
+  fun closeAiHub() {
+    _uiState.update { it.copy(showAiHub = false, aiHubFocusBusinessId = null) }
   }
 
   fun setNotificationsEnabled(enabled: Boolean) {
@@ -251,6 +275,7 @@ class AmalViewModel(
         activeBlueprint = null,
         showNotifications = false,
         showSettings = false,
+        showAiHub = false,
         showOnboarding = false,
         authError = null,
       )
@@ -262,7 +287,7 @@ class AmalViewModel(
   }
 
   fun openBlueprint(section: BlueprintSection) {
-    _uiState.update { it.copy(activeBlueprint = section, showNotifications = false, showSettings = false) }
+    _uiState.update { it.copy(activeBlueprint = section, showNotifications = false, showSettings = false, showAiHub = false) }
   }
 
   fun closeBlueprint() {
@@ -292,6 +317,7 @@ class AmalViewModel(
         activeBlueprint = null,
         showNotifications = false,
         showSettings = false,
+        showAiHub = false,
         selectedCustomerBusinessId = businessId,
       )
     }
@@ -313,6 +339,7 @@ class AmalViewModel(
           it.copy(
             currentExperience = ExperienceArea.CUSTOMER,
             showOnboarding = false,
+            showAiHub = false,
             toastMessage = "Storefront '$slug' not found — showing Jimma directory",
           )
         }

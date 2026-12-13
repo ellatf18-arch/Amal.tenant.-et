@@ -83,6 +83,7 @@ fun AuthScreen(
   onRequestReset: (String) -> Unit,
   onCompleteReset: (String, String, String) -> Unit,
   onCancel: () -> Unit,
+  googleSignInContent: (@Composable () -> Unit)? = null,
 ) {
   BackHandler { onCancel() }
 
@@ -213,6 +214,15 @@ fun AuthScreen(
                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("auth_signin_submit"),
               ) {
                 Text(AmalStrings.get(language, "sign_in"), fontWeight = FontWeight.Bold)
+              }
+              if (googleSignInContent != null) {
+                Text(
+                  text = "or",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                googleSignInContent()
               }
             }
           }

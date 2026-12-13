@@ -295,4 +295,63 @@ class AmalRepositoryIntegrationTest {
     assertNotNull(vm.uiState.value.publicStorefronts)
     assertNull(vm.uiState.value.authError)
   }
+
+  @Test
+  fun `ai hub opens from top bar and switches across chat, live voice, translate, and jimma map tabs`() {
+    val prefs = AmalPreferences(context)
+    val vm = AmalViewModel(repository, prefs)
+    composeTestRule.setContent {
+      AmalPlatformApp(vm)
+    }
+    composeTestRule.waitForIdle()
+
+    composeTestRule.waitUntil(timeoutMillis = 5000) {
+      composeTestRule.onAllNodesWithTag("welcome_get_started_btn").fetchSemanticsNodes().isNotEmpty() ||
+        composeTestRule.onAllNodesWithTag("open_ai_assistant_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    vm.completeOnboarding(openAuthAfter = false)
+    composeTestRule.waitForIdle()
+
+    // Open AMAL AI Hub from the top bar chip
+    composeTestRule.onNodeWithTag("open_ai_assistant_button").performClick()
+    composeTestRule.waitForIdle()
+
+    composeTestRule.onNodeWithTag("ai_chat_input").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("ai_tab_voice").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("live_voice_start_btn").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("ai_tab_translate").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("translate_input").assertIsDisplayed()
+
+    composeTestRule.onNodeWithTag("ai_tab_map").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("jimma_map_list").performScrollToNode(hasTestTag("map_venue_card_kebena"))
+    composeTestRule.onNodeWithTag("map_venue_card_kebena").assertIsDisplayed()
+
+    // Tap venue to focus and jump to digital menu
+    composeTestRule.onNodeWithTag("jimma_map_list").performScrollToNode(hasTestTag("map_open_menu_btn"))
+    composeTestRule.onNodeWithTag("map_open_menu_btn").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("storefront_map_button").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `cloud firestore models have valid no-arg defaults and named database config exists`() {
+    val dbId = context.getString(R.string.firestore_database_id)
+    assertTrue(dbId.isNotBlank() && dbId != "(default)")
+
+    val profile = com.example.data.remote.CloudUserProfile()
+    val fav = com.example.data.remote.CloudFavorite()
+    val msg = com.example.data.remote.CloudChatMessage()
+    val trans = com.example.data.remote.CloudTranslationRecord()
+
+    assertEquals("EN", profile.preferredLanguage)
+    assertEquals(0, fav.priceEtb)
+    assertEquals("user", msg.role)
+    assertEquals("EN", trans.sourceLang)
+  }
 }
+

@@ -48,6 +48,7 @@ object QrExportUtil {
     matrix: QrMatrix,
     widthPx: Int = 1080,
     heightPx: Int = 1480,
+    tableLabel: String? = null,
   ): Bitmap {
     val bmp = createBitmap(widthPx, heightPx)
     val canvas = Canvas(bmp)
@@ -72,7 +73,12 @@ object QrExportUtil {
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       textAlign = Paint.Align.CENTER
     }
-    canvas.drawText("AMAL أمل · $templateStyle", widthPx / 2f, 92f, subPaint)
+    val headerTag = if (tableLabel.isNullOrBlank()) {
+      "AMAL أمل · $templateStyle"
+    } else {
+      "AMAL أمل · $templateStyle · $tableLabel"
+    }
+    canvas.drawText(headerTag, widthPx / 2f, 92f, subPaint)
     canvas.drawText(businessName, widthPx / 2f, 175f, titlePaint)
 
     // Gold accent rule
@@ -99,7 +105,12 @@ object QrExportUtil {
       typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
       textAlign = Paint.Align.CENTER
     }
-    canvas.drawText("Scan to View Digital Menu", widthPx / 2f, qrTop + qrSize + 110f, scanHintPaint)
+    val scanPrompt = if (tableLabel.isNullOrBlank()) {
+      "Scan to View Digital Menu"
+    } else {
+      "Scan for $tableLabel Digital Menu"
+    }
+    canvas.drawText(scanPrompt, widthPx / 2f, qrTop + qrSize + 110f, scanHintPaint)
 
     val langHintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
       color = emeraldPaint.color
@@ -114,7 +125,12 @@ object QrExportUtil {
       textAlign = Paint.Align.CENTER
     }
     canvas.drawText(publicUrl, widthPx / 2f, heightPx - 95f, urlPaint)
-    canvas.drawText("ONE PLATFORM. INFINITE POSSIBILITIES.", widthPx / 2f, heightPx - 45f, urlPaint)
+    canvas.drawText(
+      "ISO/IEC 18004 · v${matrix.version} (${matrix.size}x${matrix.size}) · EC-${matrix.ecLevel.code}",
+      widthPx / 2f,
+      heightPx - 45f,
+      urlPaint,
+    )
     return bmp
   }
 
@@ -124,11 +140,20 @@ object QrExportUtil {
     businessName: String,
     publicUrl: String,
     templateStyle: String,
+    ecLevel: QrErrorCorrection = QrErrorCorrection.M,
+    tableLabel: String? = null,
   ): File {
-    val matrix = QrCodeEncoder.encode(publicUrl)
-    val poster = renderBrandedPosterBitmap(businessName, publicUrl, templateStyle, matrix)
+    val matrix = QrCodeEncoder.encode(publicUrl, ecLevel)
+    val poster = renderBrandedPosterBitmap(
+      businessName = businessName,
+      publicUrl = publicUrl,
+      templateStyle = templateStyle,
+      matrix = matrix,
+      tableLabel = tableLabel,
+    )
     val dir = File(context.cacheDir, "qr_exports").apply { mkdirs() }
-    val outFile = File(dir, "amal-qr-$slug.png")
+    val tableSuffix = AmalQrLinkUtil.normalizeTableParam(tableLabel)?.let { "-$it" }.orEmpty()
+    val outFile = File(dir, "amal-qr-${AmalQrLinkUtil.normalizeSlug(slug)}$tableSuffix.png")
     FileOutputStream(outFile).use { fos ->
       poster.compress(Bitmap.CompressFormat.PNG, 100, fos)
     }
@@ -141,11 +166,22 @@ object QrExportUtil {
     businessName: String,
     publicUrl: String,
     templateStyle: String,
+    ecLevel: QrErrorCorrection = QrErrorCorrection.M,
+    tableLabel: String? = null,
   ): File {
-    val matrix = QrCodeEncoder.encode(publicUrl)
-    val poster = renderBrandedPosterBitmap(businessName, publicUrl, templateStyle, matrix, widthPx = 1190, heightPx = 1684)
+    val matrix = QrCodeEncoder.encode(publicUrl, ecLevel)
+    val poster = renderBrandedPosterBitmap(
+      businessName = businessName,
+      publicUrl = publicUrl,
+      templateStyle = templateStyle,
+      matrix = matrix,
+      widthPx = 1190,
+      heightPx = 1684,
+      tableLabel = tableLabel,
+    )
     val dir = File(context.cacheDir, "qr_exports").apply { mkdirs() }
-    val outFile = File(dir, "amal-qr-$slug.pdf")
+    val tableSuffix = AmalQrLinkUtil.normalizeTableParam(tableLabel)?.let { "-$it" }.orEmpty()
+    val outFile = File(dir, "amal-qr-${AmalQrLinkUtil.normalizeSlug(slug)}$tableSuffix.pdf")
 
     val nativeSuccess = runCatching {
       val doc = PdfDocument()

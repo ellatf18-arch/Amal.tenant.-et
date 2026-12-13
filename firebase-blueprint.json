@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "CloudUserProfile": {
+      "title": "CloudUserProfile",
+      "description": "Authenticated Google Sign-In user profile and language preference for AMAL.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["EN", "AM", "OM"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "CloudFavorite": {
+      "title": "CloudFavorite",
+      "description": "Cloud-synced favorite menu item saved by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "itemName": { "type": "string" },
+        "priceEtb": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "businessName", "itemName", "priceEtb", "createdAt", "updatedAt"]
+    },
+    "CloudChatMessage": {
+      "title": "CloudChatMessage",
+      "description": "Gemini AI Assistant conversation turn synced to Firestore for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "text": { "type": "string" },
+        "modelId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["chat", "voice"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "text", "modelId", "mode", "createdAt", "updatedAt"]
+    },
+    "CloudTranslationRecord": {
+      "title": "CloudTranslationRecord",
+      "description": "Live translation history record (EN / Amharic / Afaan Oromo) saved for an authenticated user.",
+      "type": "object",
+      "properties": {
+        "sourceLang": { "type": "string" },
+        "targetLang": { "type": "string" },
+        "sourceText": { "type": "string" },
+        "translatedText": { "type": "string" },
+        "pronunciation": { "type": "string" },
+        "culturalNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceLang", "targetLang", "sourceText", "translatedText", "createdAt", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/CloudUserProfile" },
+      "description": "Private user profile document owned strictly by {userId}."
+    },
+    "/users/{userId}/favorites/{itemId}": {
+      "schema": { "$ref": "#/entities/CloudFavorite" },
+      "description": "User-scoped favorite menu dishes."
+    },
+    "/users/{userId}/ai_conversations/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudChatMessage" },
+      "description": "User-scoped AMAL Gemini chatbot & live voice transcript turns."
+    },
+    "/users/{userId}/translations/{translationId}": {
+      "schema": { "$ref": "#/entities/CloudTranslationRecord" },
+      "description": "User-scoped multilingual translation history."
+    }
+  }
+}

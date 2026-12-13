@@ -77,5 +77,12 @@ object AmalStrings {
     "settings_language" to LocalizedText("Language (EN · አማ · OM)", "ቋንቋ (EN · አማ · OM)", "Afaan (EN · አማ · OM)"),
     "settings_notifications" to LocalizedText("Workspace Notifications", "የስራ ማሳወቂያዎች", "Beeksisaalee Hojii"),
     "replay_onboarding" to LocalizedText("Replay Welcome & Onboarding", "የመግቢያ መመሪያን እንደገና ይመልከቱ", "Seensa fi Qajeelfama Irra Deebi'ii Ilaali"),
+    "ai_hub_title" to LocalizedText("AMAL Assistant", "የአመል AI ረዳት", "Gargaaraa AMAL AI"),
+    "ai_tab_chat" to LocalizedText("AI Chat", "AI ውይይት", "Haasaa AI"),
+    "ai_tab_voice" to LocalizedText("Live Voice", "ቀጥታ ድምጽ", "Sagalee Kallattii"),
+    "ai_tab_translate" to LocalizedText("Live Translate", "ቀጥታ ትርጉም", "Hiikkaa Kallattii"),
+    "ai_tab_map" to LocalizedText("Jimma Map", "የጅማ ካርታ", "Kaartaa Jimmaa"),
+    "cloud_sync_active" to LocalizedText("Cloud Sync Active", "ክላውድ ማመሳሰል በርቷል", "Wal-simsiisni Cloud Banaadha"),
   )
 }
+
