@@ -1,0 +1,105 @@
+:root {
+  --forest: #08261B;
+  --pine: #0F3D2E;
+  --emerald: #15803D;
+  --mint: #22C55E;
+  --gold: #F5B82E;
+  --warm-white: #FAF9F5;
+  --ink: #0A1F16;
+  --muted: #4B6156;
+  --border: #DDE5DF;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Noto Sans Ethiopic", sans-serif;
+  background: var(--forest);
+  color: var(--ink);
+  line-height: 1.45;
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.hero-header {
+  padding: 16px;
+  color: #fff;
+  background: linear-gradient(155deg, var(--forest), var(--pine));
+}
+.top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 36px; height: 36px; border-radius: 10px;
+  background: var(--gold); color: var(--forest);
+  font-weight: 800; display: grid; place-items: center;
+}
+.brand-name { font-size: 16px; letter-spacing: 0.5px; }
+.gold { color: var(--gold); }
+.tagline { font-size: 11px; color: #c9e6d8; }
+.lang-switch { display: flex; gap: 4px; }
+.lang-switch button {
+  min-width: 48px; min-height: 48px; border-radius: 99px;
+  border: 1px solid #2c684f; background: rgba(255,255,255,0.08);
+  color: #fff; font-weight: 700; cursor: pointer;
+}
+.lang-switch button.active { background: var(--gold); color: var(--forest); border-color: var(--gold); }
+.venue-meta { margin-top: 14px; }
+.venue-meta h1 { margin: 8px 0 4px; font-size: 24px; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.pill {
+  padding: 4px 10px; border-radius: 99px; font-size: 12px; font-weight: 700;
+}
+.pill.open { background: #DCFCE7; color: var(--forest); }
+.pill.closed { background: #FEE2E2; color: #991B1B; }
+.pill.demo { background: #FEF3C7; color: #523600; }
+.muted { color: #d0e7dc; font-size: 13px; margin: 4px 0; }
+.action-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.btn {
+  min-height: 48px; padding: 0 16px; border-radius: 99px;
+  display: inline-flex; align-items: center; justify-content: center;
+  text-decoration: none; font-weight: 700; font-size: 14px; cursor: pointer; border: none;
+}
+.btn.primary { background: var(--gold); color: #523600; }
+.btn.secondary { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid #2f6c53; }
+.sheet {
+  background: var(--warm-white);
+  border-radius: 24px 24px 0 0;
+  padding: 16px;
+  min-height: 70vh;
+}
+.controls input[type="search"] {
+  width: 100%; min-height: 48px; padding: 12px 14px;
+  border-radius: 14px; border: 1px solid var(--border);
+  font-size: 15px; background: #fff;
+}
+.chip-row { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 2px; }
+.chip {
+  min-height: 48px; padding: 0 14px; border-radius: 99px;
+  border: 1px solid var(--border); background: #fff; color: var(--ink);
+  font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.chip.active { background: var(--emerald); color: #fff; border-color: var(--emerald); }
+.menu-list { display: grid; gap: 12px; margin-top: 12px; }
+.menu-card {
+  background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 14px;
+  display: flex; justify-content: space-between; gap: 12px; align-items: flex-start;
+}
+.menu-card h3 { margin: 0 0 4px; font-size: 16px; }
+.menu-card p { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.price { font-weight: 800; color: var(--emerald); white-space: nowrap; font-size: 15px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #DCFCE7; color: var(--forest); margin-right: 6px; }
+.tag.soldout { background: #FEE2E2; color: #991B1B; }
+.empty-box {
+  background: #fff; border: 1px solid var(--border); border-radius: 18px;
+  padding: 20px; text-align: center;
+}
+.direct-pay {
+  margin-top: 18px; background: #fff; border: 1px solid var(--border);
+  border-radius: 18px; padding: 14px;
+}
+.direct-pay h2 { margin: 0 0 6px; font-size: 16px; }
+.direct-pay .muted { color: var(--muted); }
+.hidden { display: none; }
+.footer { text-align: center; color: #cfe8dc; font-size: 12px; padding: 14px; }

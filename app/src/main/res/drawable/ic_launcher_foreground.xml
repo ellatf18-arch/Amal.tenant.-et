@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rising Gold Sun behind leaf -->
+    <path
+        android:fillColor="#F5B82E"
+        android:pathData="M34,62 C34,50.95 42.95,42 54,42 C65.05,42 74,50.95 74,62 Z" />
+    <!-- Horizon Gold Bar -->
+    <path
+        android:fillColor="#F5B82E"
+        android:pathData="M30,66 L78,66 C79.1,66 80,66.9 80,68 C80,69.1 79.1,70 78,70 L30,70 C28.9,70 28,69.1 28,68 C28,66.9 28.9,66 30,66 Z" />
+    <!-- Rising Mint Leaf -->
+    <path
+        android:fillColor="#22C55E"
+        android:pathData="M54,28 C64,34 69,46 66,57 C63.5,65 57.5,69 54,70 C50.5,69 44.5,65 42,57 C39,46 44,34 54,28 Z" />
+    <!-- Leaf Center Vein in Forest -->
+    <path
+        android:fillColor="#08261B"
+        android:pathData="M53,42 L55,42 L55,70 L53,70 Z" />
+</vector>

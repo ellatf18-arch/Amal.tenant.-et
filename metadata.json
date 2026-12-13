@@ -1,0 +1,6 @@
+{
+  "name": "AMAL",
+  "description": "AMAL (أمل — Hope): 2027 hospitality & food platform starting in Jimma, Ethiopia with Digital Menu + ISO-18004 QR MVP, Room persistence, 3-language support (EN/AM/OM), PostgreSQL RLS migrations, and 6 role-scoped experiences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

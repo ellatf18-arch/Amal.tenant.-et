@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMAL Digital Menu — amal.et</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero-header">
+    <div class="top-row">
+      <div class="brand">
+        <span class="brand-mark">A</span>
+        <div>
+          <strong class="brand-name">AMAL <span class="gold">أمل</span></strong>
+          <div class="tagline">Public Mobile Menu · No app or login required</div>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language switcher">
+        <button type="button" data-lang="EN" class="active">EN</button>
+        <button type="button" data-lang="AM">አማ</button>
+        <button type="button" data-lang="OM">OM</button>
+      </div>
+    </div>
+
+    <div class="venue-meta">
+      <div class="badges">
+        <span id="status-badge" class="pill open">Open</span>
+        <span class="pill demo">Demo Storefront</span>
+      </div>
+      <h1 id="venue-name">Loading menu...</h1>
+      <p id="venue-tagline"></p>
+      <p id="venue-address" class="muted"></p>
+      <div class="action-row">
+        <a id="call-link" class="btn primary" href="#">Call</a>
+        <a id="wa-link" class="btn secondary" href="#" target="_blank" rel="noopener">WhatsApp</a>
+        <button id="data-saver-btn" type="button" class="btn secondary">Low-Data: OFF</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="sheet">
+    <div class="controls">
+      <label class="sr-only" for="search-input">Search menu</label>
+      <input id="search-input" type="search" placeholder="Search menu..." />
+      <div id="category-chips" class="chip-row"></div>
+      <div id="dietary-chips" class="chip-row"></div>
+    </div>
+
+    <section id="menu-list" class="menu-list" aria-live="polite"></section>
+
+    <section id="direct-pay-card" class="direct-pay hidden">
+      <h2 id="direct-pay-title">Direct Business Payment Info</h2>
+      <p class="muted" id="direct-pay-note">Pay this business directly. AMAL does not process customer payments.</p>
+      <ul id="direct-pay-list"></ul>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Powered by AMAL (أمل) · <span id="canonical-url">https://amal.et/m/kebena-coffee</span></p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

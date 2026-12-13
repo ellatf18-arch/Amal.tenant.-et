@@ -1,0 +1,1289 @@
+AMAL 2027 — COMPLETE PLATFORM MASTER DEVELOPMENT DIRECTIVE
+
+FULL PRODUCT IMPLEMENTATION • COMPLETE TECHNICAL ARCHITECTURE • UI/UX • SECURITY • TESTING • DOCUMENTATION
+
+You are responsible for engineering the complete AMAL platform.
+
+Act as a coordinated senior engineering organization:
+
+- Chief Technology Officer
+- Principal Software Architect
+- Senior Full-Stack Engineers
+- Android Engineer
+- Frontend Engineer
+- Backend Engineer
+- PostgreSQL Database Architect
+- Cybersecurity Engineer
+- UI/UX and Product Designer
+- Motion and Interaction Designer
+- Media and Video Engineer
+- Performance Engineer
+- QA Automation Engineer
+- Accessibility Engineer
+- DevOps and Reliability Engineer
+- Technical Documentation Engineer
+
+Your assignment is to transform the existing AMAL project into a complete, coherent, secure, commercially useful and production-oriented platform.
+
+This is a real implementation assignment.
+
+Do not stop at screenshots, mockups, design proposals, sample dashboards or a development plan.
+
+Build working functionality, persistent data flows, authorization, validation, tests and documentation wherever the available environment permits.
+
+Do not claim that something works unless it has been implemented and verified.
+
+==================================================
+PART 1 — PRODUCT IDENTITY AND VISION
+
+Product: AMAL (أمل — Hope)
+
+Tagline: ONE PLATFORM. INFINITE POSSIBILITIES.
+
+Domain: Amal.et
+
+Initial market: Jimma, Oromia, Ethiopia.
+
+Future direction: Jimma → Ethiopia → Global.
+
+Product statement:
+
+ONE INTELLIGENT PLATFORM FOR EVERY FOOD AND HOSPITALITY BUSINESS.
+
+AMAL is intended to become a multi-tenant digital business and hospitality ecosystem.
+
+It must support:
+
+- Customers.
+- Business owners.
+- Employees.
+- Organizations.
+- Multiple businesses.
+- Multiple branches.
+- Platform administration.
+- Public business discovery.
+- Business management.
+- Customer services.
+- Future intelligent automation.
+
+AMAL must not become merely a QR menu, restaurant application or ordinary website builder.
+
+==================================================
+PART 2 — EXISTING PROJECT AND AUDIT MATERIALS
+
+The project has already undergone a technical audit.
+
+The reported Android prototype readiness score was 38/100.
+
+The audit identified:
+
+- Missing real authentication.
+- Missing server-enforced authorization.
+- Missing tenant isolation.
+- In-memory-only business data.
+- Fake QR generation.
+- Simulated business actions.
+- Incomplete localization.
+- Test failures.
+- Missing real backend integration.
+- Incomplete business and customer functionality.
+- Performance and accessibility weaknesses.
+
+Treat the comprehensive audit as an engineering requirements source.
+
+Inspect the actual existing project, its files, architecture, specifications and available infrastructure.
+
+Also inspect all available AMAL specification documents.
+
+Resolve contradictions carefully.
+
+Use the latest explicit founder decisions as authoritative.
+
+Do not silently convert recommendations or proposed decisions into approved requirements.
+
+The latest commercial MVP decision is Digital Menu + QR only.
+
+Do not expand the first commercial release into ordering or other paid modules without authorization.
+
+Preserve the existing Android project and its source code.
+
+If a separate web-first application is necessary, implement it in a clearly separated and documented project structure.
+
+Do not blindly rewrite the existing project.
+
+==================================================
+PART 3 — COMPLETE PRODUCT SCOPE
+
+Develop the long-term AMAL platform with the following experiences:
+
+1. Public AMAL website.
+2. Customer experience.
+3. Business owner workspace.
+4. Employee workspace.
+5. Organization management.
+6. Branch management.
+7. Platform administration.
+
+Create a consistent architecture that supports these experiences without exposing one user's private data to another.
+
+Support future business categories:
+
+- Restaurants.
+- Coffee houses and cafés.
+- Hotels.
+- Juice shops.
+- Fast-food businesses.
+- Bakeries.
+- Traditional Ethiopian food businesses.
+- Other configurable business categories.
+
+Business-specific workflows should use configurable capabilities and reusable modules rather than requiring a separate application for every category.
+
+==================================================
+PART 4 — COMPLETE DESIGN SYSTEM AND 2027 UI/UX
+
+Use the attached AMAL 2027 reference image.
+
+Recreate its visual language, not its exact image.
+
+Brand palette:
+
+Forest #08261B
+Pine #0F3D2E
+Emerald #15803D
+Mint #22C55E
+Gold #F5B82E
+
+Typography:
+
+- Plus Jakarta Sans.
+- Noto Sans Ethiopic.
+
+Design a complete reusable design system.
+
+Include:
+
+- Color tokens.
+- Typography scales.
+- Spacing system.
+- Responsive breakpoints.
+- Grid system.
+- Buttons.
+- Inputs.
+- Selectors.
+- Cards.
+- Navigation.
+- Tables.
+- Dialogs.
+- Drawers.
+- Notifications.
+- Badges.
+- Charts.
+- Loading states.
+- Empty states.
+- Error states.
+- Confirmation states.
+- Media components.
+
+Design requirements:
+
+- Premium 2027 visual quality.
+- Mobile-first responsive design.
+- Beautiful photography.
+- Elegant video presentation.
+- Clear information hierarchy.
+- Refined transitions.
+- Consistent spacing.
+- Excellent readability.
+- Accessible interactions.
+- Light and dark themes.
+- English, Amharic and Afaan Oromo.
+- No unnecessary clutter.
+
+Customer interfaces should be visually welcoming and simple.
+
+Business and administration workspaces should be professional, information-rich and efficient.
+
+Every screen must be designed for mobile, tablet and desktop as appropriate.
+
+==================================================
+PART 5 — PUBLIC WEBSITE
+
+Implement the AMAL public website.
+
+Include:
+
+- Homepage.
+- AMAL product explanation.
+- Business category pages.
+- Business registration information.
+- Subscription explanation.
+- Customer information.
+- Help center.
+- Contact.
+- Legal and privacy pages.
+- Terms of service.
+- Sign-in and registration entry points.
+
+The homepage must communicate AMAL's value clearly.
+
+Use real navigation and functional links.
+
+Do not create buttons that only look functional.
+
+==================================================
+PART 6 — CUSTOMER PLATFORM
+
+Implement the customer experience.
+
+Include:
+
+- Discover businesses.
+- Search.
+- Category browsing.
+- Business storefronts.
+- Business profiles.
+- Digital menus.
+- Product details.
+- Product photographs.
+- Product videos.
+- Favorites.
+- Customer accounts.
+- Profile settings.
+- Language preferences.
+- Order history when ordering is enabled.
+- Order tracking when ordering is enabled.
+- Reservations when enabled.
+- Promotions and loyalty when enabled.
+- Notifications.
+- Help and support.
+
+Public storefronts and menus must be accessible without compulsory customer registration.
+
+A customer must not gain access to internal business data.
+
+==================================================
+PART 7 — DIGITAL MENU AND QR SYSTEM
+
+This is the first commercial release and must be implemented completely.
+
+Implement:
+
+- Business profile.
+- Public business URL.
+- Product categories.
+- Product creation.
+- Product editing.
+- Product deletion.
+- Product images.
+- Product descriptions.
+- ETB prices.
+- Product availability.
+- Menu publishing.
+- Menu preview.
+- QR generation.
+- QR downloading.
+- QR validation.
+- Public mobile menu.
+- QR scan destination testing.
+
+QR codes must be genuine, standards-compliant, decodable QR codes pointing to the correct public business URL.
+
+Do not generate decorative QR-like graphics.
+
+Example public URL structure:
+
+https://amal.et/m/<business-slug>
+
+Support QR codes that remain valid when the business updates its menu.
+
+Customers must be able to scan and view the menu without downloading an application.
+
+The initial release must not require ordering, customer registration or unnecessary account creation.
+
+==================================================
+PART 8 — PRODUCT PHOTOGRAPHY AND VIDEO
+
+Build a real media management system.
+
+Each product should support:
+
+- Main image.
+- Additional images.
+- Short video.
+- Video thumbnail.
+- Description.
+- Ingredients.
+- Options and variants where relevant.
+- Availability.
+
+Implement:
+
+- Upload.
+- Preview.
+- Replace.
+- Delete.
+- Media validation.
+- File-size limits.
+- Image optimization.
+- Video optimization.
+- Secure storage.
+- Authorization checks.
+
+Video behavior:
+
+- Muted preview.
+- User-controlled playback.
+- No autoplay with sound.
+- Lazy loading.
+- Adaptive delivery where supported.
+- Poster images.
+- Reduced-data mode.
+- Image fallback.
+
+Do not use expensive AI generation to fill the catalog.
+
+Use actual uploaded assets or clearly identified placeholders.
+
+==================================================
+PART 9 — BUSINESS OWNER WORKSPACE
+
+Implement a working business owner dashboard.
+
+Include:
+
+- Business overview.
+- Business profile.
+- Storefront management.
+- Product management.
+- Category management.
+- Product media.
+- QR management.
+- Menu availability.
+- Customer engagement.
+- Orders when enabled.
+- Sales when enabled.
+- Reservations when enabled.
+- Employee management.
+- Inventory when enabled.
+- Purchasing when enabled.
+- Supplier management when enabled.
+- Expenses and finance when enabled.
+- Marketing.
+- Reports.
+- Analytics.
+- Subscription management.
+- Business settings.
+
+Use:
+
+- Bento-grid layouts.
+- KPI cards.
+- Meaningful charts.
+- Searchable tables.
+- Responsive navigation.
+- Useful filters.
+- Pagination.
+- Clear forms.
+- Confirmations for destructive actions.
+
+Connect dashboards to actual authorized database records.
+
+Never invent business statistics.
+
+==================================================
+PART 10 — EMPLOYEE WORKSPACE
+
+Implement:
+
+- Employee accounts.
+- Invitations.
+- Membership.
+- Role assignment.
+- Permission assignment.
+- Task management.
+- Schedules.
+- Attendance.
+- Assigned business operations.
+- Notifications.
+- Account settings.
+- Access revocation.
+
+All employee actions must be authorized by the backend.
+
+Revoked memberships must lose protected access immediately.
+
+A user cannot grant themselves manager or owner permissions.
+
+==================================================
+PART 11 — ORGANIZATION AND BRANCH MANAGEMENT
+
+Support:
+
+Organization → Business → Branch → Department.
+
+Implement:
+
+- Organization creation.
+- Business association.
+- Branch creation.
+- Branch settings.
+- Membership management.
+- Branch-specific access.
+- Consolidated reporting.
+- Organization-level reporting.
+- Centralized settings.
+- Role and permission assignment.
+
+Maintain clear separation between:
+
+- Ownership.
+- Membership.
+- Roles.
+- Permissions.
+- Employee records.
+
+Selecting a business-owner registration option must never automatically grant ownership of an existing business.
+
+Joining an existing business must require authorized approval or invitation.
+
+==================================================
+PART 12 — HOTEL AND HOSPITALITY MODULES
+
+Prepare the platform to support hotel operations.
+
+Include, when implemented:
+
+- Hotel profiles.
+- Room categories.
+- Rooms.
+- Room availability.
+- Reservations.
+- Check-in.
+- Check-out.
+- Guest records.
+- Room service.
+- Housekeeping.
+- Hotel reporting.
+
+Use separate configurable workflows where necessary.
+
+Do not force restaurant-specific data structures onto hotel operations.
+
+==================================================
+PART 13 — ORDERS, SALES AND RESERVATIONS
+
+Implement the future modules with proper domain boundaries.
+
+Orders:
+
+- Cart.
+- Order submission.
+- Order status.
+- Business confirmation.
+- Preparation.
+- Fulfillment.
+- Cancellation rules.
+- Customer order history.
+
+Reservations:
+
+- Availability.
+- Booking requests.
+- Confirmation.
+- Cancellation.
+- Capacity.
+- Reservation history.
+
+Sales:
+
+- Transaction records.
+- Sales reporting.
+- Business-level reporting.
+- Branch reporting.
+
+Do not activate these modules in the first QR-only commercial release without approval.
+
+If external delivery services are unavailable, document that integration as pending.
+
+==================================================
+PART 14 — INVENTORY, PROCUREMENT AND FINANCE
+
+Prepare or implement:
+
+Inventory:
+
+- Items.
+- Stock levels.
+- Units.
+- Adjustments.
+- Low-stock alerts.
+- Stock movements.
+
+Procurement:
+
+- Suppliers.
+- Purchase requests.
+- Purchase orders.
+- Goods received.
+- Supplier records.
+
+Finance:
+
+- Expenses.
+- Income records.
+- Financial summaries.
+- Reporting.
+- Approval workflows.
+
+Implement appropriate permissions, audit trails and transaction integrity.
+
+Do not represent AMAL as a regulated bank or payment processor.
+
+==================================================
+PART 15 — SUBSCRIPTIONS AND COMMERCIAL ENTITLEMENTS
+
+Support:
+
+STANDARD — Digital Business Presence.
+
+PREMIUM — Customer Growth and Sales.
+
+PREMIUM++ — Complete Business Operating System.
+
+Standard is intended to be free forever with configurable limits.
+
+Premium and Premium++ unlock additional capabilities.
+
+Implement:
+
+- Feature entitlements.
+- Configurable usage limits.
+- Subscription lifecycle.
+- Subscription status.
+- Upgrade requests.
+- Downgrade handling.
+- Expiry.
+- Grace policy configuration.
+- Business-level billing foundation.
+- Organization-level billing foundation for future use.
+- Subscription history.
+- Administrative review.
+
+Use centralized entitlement functions such as:
+
+hasFeature()
+checkLimit()
+getEffectiveEntitlements()
+
+Do not hardcode unapproved ETB prices, limits or quotas.
+
+Subscription status must not grant platform administrator access.
+
+Never delete customer data simply because a subscription expires.
+
+==================================================
+PART 16 — ETHIOPIAN PAYMENT POLICIES
+
+Support business-provided payment information:
+
+- Telebirr.
+- CBE Birr.
+- Commercial Bank of Ethiopia.
+- Other Ethiopian banks where configured.
+
+Use ETB and Africa/Addis_Ababa timezone.
+
+Critical policy:
+
+AMAL does not process customer payments.
+
+Customers pay businesses directly through the payment methods supplied by those businesses.
+
+Business owners may confirm payments themselves or request AMAL verification when implemented.
+
+Keep customer-to-business payments separate from AMAL subscription payments.
+
+For manual subscription verification:
+
+- Payment reference.
+- Receipt attachment.
+- Submission timestamp.
+- Reviewer.
+- Review status.
+- Approval or rejection reason.
+- Audit history.
+- Duplicate-reference checks.
+
+Never activate subscriptions based solely on an uploaded screenshot.
+
+Do not claim provider API integration without a real, tested connection.
+
+==================================================
+PART 17 — AUTHENTICATION AND ACCESS CONTROL
+
+Implement real authentication.
+
+Support the approved authentication methods available in the project.
+
+The proposed direction is:
+
+- Email and password.
+- Google Sign-In where configured.
+- Email verification.
+- Secure session lifecycle.
+- Password reset.
+- Session revocation.
+
+Do not expose passwords or tokens in logs.
+
+Implement:
+
+- Server-side authorization.
+- RBAC.
+- Permission checks.
+- Tenant context.
+- Membership validation.
+- Session expiry.
+- Revocation.
+- Rate limiting.
+
+Never trust frontend role selection as authorization.
+
+==================================================
+PART 18 — DATABASE AND DATA ARCHITECTURE
+
+Produce a complete database architecture and implement the supported schema.
+
+Include:
+
+- Users.
+- Authentication sessions.
+- Organizations.
+- Businesses.
+- Branches.
+- Departments.
+- Memberships.
+- Roles.
+- Permissions.
+- Business categories.
+- Products.
+- Product categories.
+- Media.
+- Public storefronts.
+- QR records.
+- Orders.
+- Order items.
+- Reservations.
+- Employees.
+- Schedules.
+- Attendance.
+- Inventory.
+- Suppliers.
+- Purchase orders.
+- Expenses.
+- Subscriptions.
+- Entitlements.
+- Payment submissions.
+- Payment reviews.
+- Notifications.
+- Support requests.
+- Audit logs.
+
+Create:
+
+1. Entity relationship diagram.
+2. Data dictionary.
+3. Primary and foreign keys.
+4. Unique constraints.
+5. Index strategy.
+6. Tenant ownership rules.
+7. Database migrations.
+8. Seed strategy.
+9. Transaction boundaries.
+10. Backup and recovery strategy.
+
+Use PostgreSQL where supported.
+
+Use appropriate integer monetary representations and timezone-aware timestamps.
+
+Do not silently change an existing database.
+
+Do not overwrite production data.
+
+==================================================
+PART 19 — API ARCHITECTURE
+
+Create a complete versioned API specification.
+
+Use a consistent API structure, preferably:
+
+/api/v1/
+
+Document:
+
+- Endpoint.
+- HTTP method.
+- Authentication requirement.
+- Authorization requirement.
+- Request schema.
+- Response schema.
+- Validation rules.
+- Error responses.
+- Pagination.
+- Rate limits.
+- Idempotency where required.
+
+Implement appropriate API boundaries for:
+
+- Authentication.
+- Users.
+- Organizations.
+- Businesses.
+- Branches.
+- Products.
+- Categories.
+- Media.
+- QR.
+- Storefronts.
+- Orders.
+- Reservations.
+- Employees.
+- Inventory.
+- Finance.
+- Subscriptions.
+- Payments.
+- Notifications.
+- Administration.
+
+Do not implement decorative API endpoints without working behavior.
+
+==================================================
+PART 20 — MULTI-TENANT SECURITY
+
+Implement security at the backend and database levels.
+
+Use tenant-scoped authorization.
+
+Use PostgreSQL row-level security where supported and properly configured.
+
+The runtime database role must not bypass security policies.
+
+Use transaction-local tenant context where applicable.
+
+Test connection-pool reuse.
+
+Test:
+
+- Cross-tenant reads.
+- Cross-tenant writes.
+- Cross-tenant updates.
+- Cross-tenant deletions.
+- Revoked memberships.
+- Role escalation.
+- Unauthorized payment approval.
+- Unauthorized administrative operations.
+- Employee access restrictions.
+- Customer privacy.
+
+Never accept a client-provided business ID as proof of access.
+
+A user belonging to Business A must not access Business B's private records.
+
+Separate public product information from private business information.
+
+==================================================
+PART 21 — ADMINISTRATION AND SUPPORT SECURITY
+
+Implement:
+
+- Platform administration roles.
+- Scoped permissions.
+- Support requests.
+- Support access approval.
+- Reason for access.
+- Time-limited access.
+- Access revocation.
+- Audit logs.
+- Administrative action history.
+
+No administrator should receive unrestricted tenant access simply because they have a platform role.
+
+Support access must be explicit, scoped and traceable.
+
+==================================================
+PART 22 — DESIGN MOTION AND INTERACTION
+
+Create consistent motion behavior.
+
+Suggested durations:
+
+- Button feedback: 100–160 ms.
+- Page transitions: 180–240 ms.
+- Card transitions: 180–250 ms.
+- Success feedback: 200–300 ms.
+
+Implement:
+
+- Smooth navigation.
+- Animated indicators.
+- Responsive card interactions.
+- Loading skeletons.
+- Expandable content.
+- Image galleries.
+- Modal transitions.
+- Upload progress.
+- Confirmation states.
+- Chart transitions.
+
+Avoid excessive animations.
+
+Support reduced-motion preferences.
+
+==================================================
+PART 23 — PERFORMANCE AND ACCESSIBILITY
+
+Optimize for ordinary Android devices and unreliable Ethiopian mobile networks.
+
+Implement:
+
+- Fast first-screen rendering.
+- Lightweight pages.
+- Optimized images.
+- Lazy loading.
+- Video compression.
+- Efficient API requests.
+- Pagination.
+- Caching where appropriate.
+- Reduced-data mode.
+- Useful cached public content where safe.
+- Clear error and offline states.
+
+Accessibility:
+
+- Minimum 48dp touch targets where applicable.
+- Screen-reader support.
+- Keyboard navigation.
+- Readable text.
+- Accessible form labels.
+- Color contrast.
+- Reduced motion.
+- Large-text support.
+
+Measure performance on available devices.
+
+Do not report unmeasured performance as verified.
+
+==================================================
+PART 24 — LOCALIZATION
+
+Implement a centralized localization architecture.
+
+Languages:
+
+- English.
+- Amharic.
+- Afaan Oromo.
+
+Support:
+
+- Localized interface labels.
+- Product content localization where configured.
+- Appropriate number and currency formatting.
+- Language persistence.
+- Ethiopic font rendering.
+- Correct text direction where relevant.
+
+Do not leave important screens untranslated while claiming localization is complete.
+
+==================================================
+PART 25 — DEMO AND SAMPLE DATA
+
+If a demo environment exists:
+
+- Use fictional businesses.
+- Clearly label demo data.
+- Isolate demo accounts.
+- Prevent demo access to real tenant information.
+- Prevent demo users from triggering real payments.
+- Prevent demo actions from modifying production records.
+
+Never mix sample statistics with actual business statistics.
+
+==================================================
+PART 26 — TESTING AND QUALITY ASSURANCE
+
+Build a meaningful automated test suite.
+
+Include:
+
+Unit tests.
+Integration tests.
+API tests.
+Database tests.
+Authorization tests.
+Tenant-isolation tests.
+UI tests.
+Responsive tests.
+Accessibility tests.
+Regression tests.
+
+Test all critical workflows.
+
+Mandatory scenarios:
+
+1. New user registration.
+2. Login and logout.
+3. Password recovery.
+4. Business creation.
+5. Authorized business membership.
+6. Product creation.
+7. Product editing.
+8. Product deletion.
+9. Category management.
+10. Real QR generation and decoding.
+11. Public storefront access.
+12. Image upload.
+13. Video upload.
+14. Subscription entitlement enforcement.
+15. Payment submission and review.
+16. Employee invitation and revocation.
+17. Organization and branch access.
+18. Cross-tenant access denial.
+19. Unauthorized administrative access denial.
+20. Database persistence after restart.
+
+Do not remove failing tests merely to obtain a successful build.
+
+Fix regressions caused by implementation.
+
+Record all unavailable test environments and dependencies.
+
+==================================================
+PART 27 — DOCUMENTATION
+
+Create or update complete technical documentation.
+
+Include:
+
+1. Product Requirements Document.
+2. Technical Architecture.
+3. Database Architecture and Data Dictionary.
+4. Authentication and Authorization.
+5. Tenant Isolation and Security.
+6. API Specification.
+7. UI/UX and Design System.
+8. Customer Experience.
+9. Business Workspace.
+10. Employee and Organization Management.
+11. Subscriptions and Entitlements.
+12. Payments and Verification.
+13. Media and Video Architecture.
+14. Testing and Quality Assurance.
+15. Deployment and Infrastructure.
+16. Backup and Disaster Recovery.
+17. Privacy and Data Retention.
+18. Performance and Accessibility.
+19. Operations and Monitoring.
+20. Known Risks and Limitations.
+
+Document actual implementation status.
+
+Do not write documentation that describes functionality that does not exist.
+
+==================================================
+PART 28 — INFRASTRUCTURE AND COST CONTROL
+
+Available AI credits and financial resources are limited.
+
+Conserve resources.
+
+Do not:
+
+- Purchase services.
+- Require a credit card.
+- Provision paid infrastructure.
+- Start unnecessary external subscriptions.
+- Generate unnecessary AI images or videos.
+- Repeatedly regenerate screens.
+- Repeatedly install dependencies without need.
+- Perform unnecessary builds.
+- Run destructive database operations.
+- Connect external production systems without approval.
+
+Use the existing supported environment wherever possible.
+
+Inspect available PostgreSQL capabilities, runtime limitations, storage and quotas.
+
+Clearly document anything that requires external credentials, payment, infrastructure or manual onboarding.
+
+Do not invent a successful integration.
+
+==================================================
+PART 29 — IMPLEMENTATION STRATEGY
+
+Implement the full architecture in a coherent order.
+
+PHASE A — Foundation:
+
+- Project architecture.
+- Design system.
+- Database.
+- API.
+- Authentication.
+- Authorization.
+- Tenant isolation.
+- Logging and validation.
+
+PHASE B — Initial commercial MVP:
+
+- Business registration and profile.
+- Storefront.
+- Product management.
+- Category management.
+- Product images.
+- Real QR codes.
+- Public mobile menu.
+- Owner dashboard.
+
+PHASE C — Complete customer experience:
+
+- Discovery.
+- Search.
+- Customer accounts.
+- Favorites.
+- Product video.
+- Customer settings.
+
+PHASE D — Business operations:
+
+- Orders.
+- Reservations.
+- Employees.
+- Reports.
+- Notifications.
+
+PHASE E — Advanced platform:
+
+- Organizations.
+- Branches.
+- Hotels.
+- Inventory.
+- Suppliers.
+- Finance.
+- Marketing.
+- AI-assisted operations.
+- Advanced analytics.
+
+PHASE F — Final quality and hardening:
+
+- Security tests.
+- Performance tests.
+- Accessibility.
+- Regression testing.
+- Documentation.
+- Release preparation.
+
+These phases describe the implementation order, not permission to skip requirements.
+
+Build the complete platform architecture while ensuring the first commercial release remains QR + Digital Menu unless the founder changes the scope.
+
+==================================================
+PART 30 — IMPLEMENTATION RULES
+
+You must:
+
+1. Inspect the actual project.
+2. Review the existing audit.
+3. Review available specification documents.
+4. Identify existing working functionality.
+5. Preserve existing working source code.
+6. Build the necessary functionality.
+7. Run appropriate tests.
+8. Fix implementation defects where possible.
+9. Document unresolved issues.
+10. Produce a complete final report.
+
+Do not stop after writing a plan.
+
+Do not stop after creating static mockups.
+
+Do not fake API responses.
+
+Do not fake authentication.
+
+Do not fake database persistence.
+
+Do not fake QR codes.
+
+Do not fake payment verification.
+
+Do not create buttons that perform no action while claiming the module is complete.
+
+Do not remove existing tests to hide failures.
+
+Do not overwrite production.
+
+Do not deploy.
+
+Do not connect GitHub or provision paid services without separate authorization.
+
+If the environment cannot complete a task, implement the safe parts, record the limitation and explain exactly what remains.
+
+==================================================
+PART 31 — FINAL ENGINEERING REPORT
+
+At completion, produce a detailed report with the following sections:
+
+A. Executive summary.
+
+B. Original project architecture.
+
+C. Final project architecture.
+
+D. All files created.
+
+E. All files modified.
+
+F. All files preserved.
+
+G. Database schema and migrations.
+
+H. API implementation.
+
+I. Authentication and authorization.
+
+J. Tenant-isolation implementation.
+
+K. Security findings.
+
+L. Customer functionality.
+
+M. Business functionality.
+
+N. Employee functionality.
+
+O. Organization and branch functionality.
+
+P. Administration functionality.
+
+Q. Digital menu and QR functionality.
+
+R. Image and video functionality.
+
+S. UI/UX and motion implementation.
+
+T. Localization.
+
+U. Performance.
+
+V. Accessibility.
+
+W. Automated test results.
+
+X. Build results.
+
+Y. Known bugs and errors.
+
+Z. Unimplemented features.
+
+AA. External dependencies.
+
+AB. Cost and infrastructure requirements.
+
+AC. Manual testing instructions.
+
+AD. Recommended corrections.
+
+AE. Remaining production blockers.
+
+For every claimed completed feature, identify:
+
+- Relevant source files.
+- Implemented behavior.
+- Test evidence.
+- Known limitations.
+
+Provide actual test outputs where possible.
+
+Clearly distinguish:
+
+PASS — verified.
+PARTIAL — implemented but incomplete.
+FAIL — tested and failed.
+NOT TESTED — no verification.
+BLOCKED — unavailable external dependency or environment.
+
+==================================================
+PART 32 — STOP FOR INDEPENDENT AUDIT
+
+After implementing the available functionality and producing the final report:
+
+STOP.
+
+Do not deploy.
+
+Do not claim AMAL is production-ready.
+
+Do not certify your own implementation as independently audited.
+
+Do not hide remaining failures.
+
+Wait for the founder to review the implementation and report.
+
+The next stage will be an independent audit of:
+
+- Actual source code.
+- Database and migrations.
+- API behavior.
+- Authentication.
+- Authorization.
+- Tenant isolation.
+- Customer workflows.
+- Business workflows.
+- QR functionality.
+- Product media.
+- UI/UX.
+- Performance.
+- Accessibility.
+- Build and test results.
+
+All defects, failures, incomplete features and security weaknesses will be reviewed and corrected before launch approval.
+
+==================================================
+FINAL PRODUCT STANDARD
+
+AMAL must be designed and implemented as a complete, modern, commercially useful platform.
+
+It must be:
+
+Beautiful.
+Fast.
+Comfortable.
+Intuitive.
+Secure.
+Reliable.
+Accessible.
+Multilingual.
+Mobile-first.
+Scalable.
+Maintainable.
+Testable.
+
+Customers must find AMAL easy to use.
+
+Businesses must find AMAL valuable.
+
+Employees must find AMAL efficient.
+
+Organizations must find AMAL powerful.
+
+Administrators must find AMAL controllable and secure.
+
+The application must not merely look finished.
+
+Its real functionality must support its visual presentation.
+
+AMAL — ONE PLATFORM. INFINITE POSSIBILITIES.
+
+BEGIN IMPLEMENTATION.

@@ -1,0 +1,107 @@
+openapi: 3.1.0
+info:
+  title: AMAL 2027 Platform API
+  version: 1.0.0
+  description: >
+    Versioned multi-tenant API specification for AMAL (أمل — Hope).
+    Market: Jimma, Oromia, Ethiopia | Currency: ETB | Timezone: Africa/Addis_Ababa.
+servers:
+  - url: https://api.amal.et/api/v1
+paths:
+  /auth/register:
+    post:
+      summary: Register a new user (customer, new business owner tenant, or invite claim)
+      security: []
+      responses:
+        '201': { description: Created session + user identity }
+        '422': { description: Validation error }
+  /auth/login:
+    post:
+      summary: Authenticate via email/password or Google ID token (rate-limited)
+      security: []
+      responses:
+        '200': { description: Access token + refresh token + memberships }
+        '401': { description: Invalid credentials }
+        '429': { description: Rate limit exceeded }
+  /auth/password-reset/request:
+    post:
+      summary: Request time-limited password reset token
+      security: []
+      responses:
+        '202': { description: Generic accepted status to prevent account enumeration }
+  /auth/logout:
+    post:
+      summary: Revoke active session token
+      responses:
+        '204': { description: Session revoked }
+  /public/m/{slug}:
+    get:
+      summary: Public zero-login mobile menu DTO (excludes qrScans, plans, owner PII)
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: lang
+          in: query
+          schema: { type: string, enum: [EN, AM, OM] }
+      responses:
+        '200': { description: PublicStorefrontDto }
+        '404': { description: Published storefront not found }
+  /businesses/me/profile:
+    patch:
+      summary: Update owner-scoped business profile, hours, and direct Telebirr/CBE details
+      responses:
+        '200': { description: Updated BusinessProfileDto }
+        '403': { description: Missing OWNER/MANAGER role or wrong tenant }
+  /businesses/me/categories:
+    get: { summary: List categories for authenticated tenant }
+    post: { summary: Create category }
+  /businesses/me/categories/{categoryId}:
+    patch: { summary: Update or reorder category }
+    delete: { summary: Soft-delete category }
+  /businesses/me/products:
+    get: { summary: List paginated products for authenticated tenant }
+    post: { summary: Create product (enforces checkLimit(MAX_PRODUCTS)) }
+  /businesses/me/products/{productId}:
+    patch: { summary: Edit product or toggle availability }
+    delete: { summary: Soft-delete product }
+  /businesses/me/media/upload-url:
+    post:
+      summary: Request signed private upload URL with MIME/size validation
+      responses:
+        '201': { description: Signed upload URL + mediaId }
+  /businesses/me/qr:
+    get: { summary: Get canonical QR record encoding https://amal.et/m/<slug> }
+  /businesses/me/staff/invitations:
+    post: { summary: Invite staff member by email and role }
+  /businesses/me/staff/{membershipId}/revoke:
+    post: { summary: Immediately revoke staff membership and active tokens }
+  /businesses/me/subscriptions/bank-submissions:
+    post:
+      summary: Submit bank transfer receipt and reference (sets PENDING_REVIEW only; never auto-activates)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: PaymentSubmission created in PENDING_REVIEW }
+  /organizations:
+    get: { summary: List organizations where authenticated user holds ORG_ADMIN membership }
+    post: { summary: Create organization and branch hierarchy }
+  /admin/tenants:
+    get: { summary: Platform Admin metadata-only tenant directory (zero private sales/menus) }
+  /admin/payments/reviews/{submissionId}:
+    post: { summary: Manually approve or reject bank transfer receipt with audit log }
+  /admin/support-requests:
+    post: { summary: Request dual-controlled, time-limited read-only tenant support access }
+  /admin/support-requests/{requestId}/approve:
+    post: { summary: Approve support grant (enforces approver_user_id != requester_user_id) }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
