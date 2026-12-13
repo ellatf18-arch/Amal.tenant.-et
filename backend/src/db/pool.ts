@@ -28,7 +28,7 @@ export interface DatabasePool {
   ): Promise<QueryResult<T>>;
   withTransaction<T>(fn: (client: DatabaseClient) => Promise<T>): Promise<T>;
   withTenantTransaction<T>(
-    userId: string,
+    principal: AuthenticatedPrincipal,
     fn: (client: DatabaseClient) => Promise<T>,
     businessId?: string | null,
   ): Promise<T>;
@@ -199,12 +199,15 @@ export class PostgresDatabasePool implements DatabasePool {
    * server-side membership / platform admin verification to prevent identity/tenant spoofing.
    */
   async withTenantTransaction<T>(
-    principal: AuthenticatedPrincipal | string,
+    principal: AuthenticatedPrincipal,
     fn: (client: DatabaseClient) => Promise<T>,
     businessId: string | null = null,
   ): Promise<T> {
-    const userId = typeof principal === 'string' ? principal : principal.userId;
-    const claimedIsAdmin = typeof principal === 'object' ? principal.isPlatformAdmin : false;
+    if (!principal || typeof principal.userId !== 'string') {
+      throw new ServiceUnavailableError('Valid AuthenticatedPrincipal is required for tenant transactions');
+    }
+    const userId = principal.userId;
+    const claimedIsAdmin = principal.isPlatformAdmin === true;
 
     if (!UUID_REGEX.test(userId)) {
       throw new ServiceUnavailableError('Invalid user UUID context for tenant transaction');

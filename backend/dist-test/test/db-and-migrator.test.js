@@ -42,16 +42,21 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
     };
     const dbWithMock = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
     // Tenant transaction sets transaction-local RLS GUCs cleanly
-    const validUserId = '11111111-1111-4111-8111-111111111111';
+    const principal = {
+        userId: '11111111-1111-4111-8111-111111111111',
+        email: 'owner@amal.et',
+        isPlatformAdmin: false,
+        sessionId: 'sess_test',
+    };
     const validBizId = '22222222-2222-4222-8222-222222222222';
-    await dbWithMock.withTenantTransaction(validUserId, async (client) => {
+    await dbWithMock.withTenantTransaction(principal, async (client) => {
         await client.query('SELECT id FROM businesses');
     }, validBizId);
     assert.equal(executedQueries[0]?.text, 'BEGIN');
     assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1');
     assert.equal(executedQueries[2]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
     assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_user_id', $1, true)");
-    assert.deepEqual(executedQueries[3]?.params, [validUserId]);
+    assert.deepEqual(executedQueries[3]?.params, [principal.userId]);
     assert.equal(executedQueries[4]?.text, "SELECT set_config('app.current_business_id', $1, true)");
     assert.deepEqual(executedQueries[4]?.params, [validBizId]);
     assert.equal(executedQueries[5]?.text, 'SELECT id FROM businesses');
@@ -78,6 +83,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
         '008_amal_least_privilege_grants_and_precheck_report.sql',
+        '009_amal_final_security_hardening.sql',
     ]);
     assert.equal(files[2]?.isDevSeed, true);
     // Mock in-memory migration tracking ledger
@@ -122,6 +128,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
         '008_amal_least_privilege_grants_and_precheck_report.sql',
+        '009_amal_final_security_hardening.sql',
     ]);
     assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
     // Idempotent re-run applies nothing
@@ -139,6 +146,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
         '006_amal_db_security_role_and_constraints_correction.sql',
         '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
         '008_amal_least_privilege_grants_and_precheck_report.sql',
+        '009_amal_final_security_hardening.sql',
     ]);
     // Refuses modified migration checksum instead of resetting schema
     ledger.set('001', {
@@ -175,7 +183,13 @@ test('withTenantTransaction rejects identity and tenant spoofing when membership
         async end() { },
     };
     const db = new PostgresDatabasePool({ ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' }, silentLogger, mockPool);
-    await assert.rejects(() => db.withTenantTransaction('11111111-1111-4111-8111-111111111111', async () => { }, '99999999-9999-4999-8999-999999999999'), /Unauthorized tenant context/i);
+    const principal = {
+        userId: '11111111-1111-4111-8111-111111111111',
+        email: 'user@amal.et',
+        isPlatformAdmin: false,
+        sessionId: 'sess_1',
+    };
+    await assert.rejects(() => db.withTenantTransaction(principal, async () => { }, '99999999-9999-4999-8999-999999999999'), /Unauthorized tenant context/i);
 });
 test('withTenantTransaction rejects platform admin spoofing when principal claims admin but database record is false', async () => {
     const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
