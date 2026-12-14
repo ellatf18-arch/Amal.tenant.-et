@@ -19,3 +19,5 @@ debug.keystore
 .android-preview/
 *-debug.log
 
+app/google-services.json
+debug.keystore.base64
