@@ -67,7 +67,11 @@ export function buildApp(options: BuildAppOptions): AmalBackendInstance {
   registerHealthRoutes(app, config, db, startedAtMs);
   registerV1Routes(app, {
     db,
-    jwtSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'amal_default_dev_secret_key_32_chars_min',
+    jwtSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || (config.nodeEnv === 'production' ? '' : 'amal_default_dev_secret_key_32_chars_min'),
+    jwtIssuer: config.auth.jwtIssuer,
+    jwtAudience: config.auth.jwtAudience,
+    jwtTtlSeconds: config.auth.jwtTtlSeconds,
+    ...(process.env.GOOGLE_CLIENT_ID ? { googleClientId: process.env.GOOGLE_CLIENT_ID } : {}),
     audit,
     ...(options.authVerifier ? { authVerifier: options.authVerifier } : {}),
     ...(options.tenantResolver ? { tenantResolver: options.tenantResolver } : {}),

@@ -159,7 +159,13 @@ export function loadConfig(envSource = process.env) {
             message: 'Insecure http:// origins are prohibited in production CORS_ALLOWED_ORIGINS',
         });
     }
-    if (data.JWT_ACCESS_SECRET.length > 0 && data.JWT_ACCESS_SECRET.length < 32) {
+    if (isProd && data.JWT_ACCESS_SECRET.length < 32) {
+        issues.push({
+            path: 'JWT_ACCESS_SECRET',
+            message: 'JWT_ACCESS_SECRET of at least 32 characters is strictly required in production',
+        });
+    }
+    else if (data.JWT_ACCESS_SECRET.length > 0 && data.JWT_ACCESS_SECRET.length < 32) {
         issues.push({
             path: 'JWT_ACCESS_SECRET',
             message: 'JWT_ACCESS_SECRET must be at least 32 characters when provided',

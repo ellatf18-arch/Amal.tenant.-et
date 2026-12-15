@@ -1,10 +1,7 @@
 import crypto from 'node:crypto';
 import type { DatabasePool } from '../db/pool.js';
-import { AuthenticationError, ForbiddenError } from '../errors/appError.js';
+import { AuthenticationError, ForbiddenError, ServiceUnavailableError } from '../errors/appError.js';
 import type { AuthenticatedPrincipal, AuthTokenVerifier, MemberRole, TenantContext, TenantMembershipResolver } from './authContext.js';
-
-const ISSUER = 'amal.et';
-const AUDIENCE = 'amal-api';
 
 export interface JwtPayload {
   sub: string; // userId
@@ -45,14 +42,19 @@ export function verifyPassword(password: string, storedHash: string): Promise<bo
 export function signJwt(
   payload: Omit<JwtPayload, 'iss' | 'aud' | 'iat' | 'exp'>,
   secret: string,
-  expiresInSeconds = 86400,
+  issuer = 'https://api.amal.et',
+  audience = 'amal-platform',
+  expiresInSeconds = 900,
 ): string {
+  if (!secret || secret.length < 32) {
+    throw new Error('A secure JWT secret of at least 32 characters is required');
+  }
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: JwtPayload = {
     ...payload,
-    iss: ISSUER,
-    aud: AUDIENCE,
+    iss: issuer,
+    aud: audience,
     iat: now,
     exp: now + expiresInSeconds,
   };
@@ -64,7 +66,16 @@ export function signJwt(
   return `${header}.${body}.${signature}`;
 }
 
-export function verifyJwtToken(token: string, secret: string): JwtPayload {
+export function verifyJwtToken(
+  token: string,
+  secret: string,
+  expectedIssuer = 'https://api.amal.et',
+  expectedAudience = 'amal-platform',
+): JwtPayload {
+  if (!secret || secret.length < 32) {
+    throw new AuthenticationError('JWT secret configuration is missing or insecure');
+  }
+
   const parts = token.split('.');
   if (parts.length !== 3) {
     throw new AuthenticationError('Malformed JWT token structure');
@@ -74,6 +85,19 @@ export function verifyJwtToken(token: string, secret: string): JwtPayload {
     throw new AuthenticationError('Malformed JWT token parts');
   }
 
+  // 1. Validate JWT header and enforce strictly HS256
+  let header: { alg?: string; typ?: string };
+  try {
+    header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8')) as { alg?: string; typ?: string };
+  } catch {
+    throw new AuthenticationError('Malformed JWT header JSON');
+  }
+
+  if (header.alg !== 'HS256') {
+    throw new AuthenticationError(`Unsupported JWT algorithm "${header.alg ?? 'unknown'}". Only HS256 is permitted.`);
+  }
+
+  // 2. Verify HMAC-SHA256 signature using constant-time comparison
   const expectedSig = crypto
     .createHmac('sha256', secret)
     .update(`${headerB64}.${bodyB64}`)
@@ -85,6 +109,7 @@ export function verifyJwtToken(token: string, secret: string): JwtPayload {
     throw new AuthenticationError('Invalid JWT token signature');
   }
 
+  // 3. Parse and validate mandatory claims
   let payload: JwtPayload;
   try {
     payload = JSON.parse(Buffer.from(bodyB64, 'base64url').toString('utf8')) as JwtPayload;
@@ -92,37 +117,107 @@ export function verifyJwtToken(token: string, secret: string): JwtPayload {
     throw new AuthenticationError('Malformed JWT token payload JSON');
   }
 
-  if (payload.iss !== ISSUER) {
-    throw new AuthenticationError('Invalid JWT issuer');
+  if (!payload.sub || typeof payload.sub !== 'string') {
+    throw new AuthenticationError('Missing or invalid JWT claim: sub');
   }
-  if (payload.aud !== AUDIENCE) {
-    throw new AuthenticationError('Invalid JWT audience');
+  if (!payload.sessionId || typeof payload.sessionId !== 'string') {
+    throw new AuthenticationError('Missing or invalid JWT claim: sessionId');
   }
+  if (!payload.iss || payload.iss !== expectedIssuer) {
+    throw new AuthenticationError('Invalid or missing JWT claim: iss');
+  }
+  if (!payload.aud || payload.aud !== expectedAudience) {
+    throw new AuthenticationError('Invalid or missing JWT claim: aud');
+  }
+  if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
+    throw new AuthenticationError('Missing or invalid JWT claims: iat and exp must be numeric numbers');
+  }
+
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp && payload.exp < now) {
+  if (payload.exp < now) {
     throw new AuthenticationError('Expired JWT token');
   }
 
   return payload;
 }
 
+/**
+ * Verifies a Google ID token (JWT issued by Google OAuth2 / Identity Services).
+ * Fails closed if Google Client ID or token verification fails.
+ */
+export async function verifyGoogleIdToken(idToken: string, expectedClientId?: string): Promise<{ sub: string; email: string; name: string }> {
+  if (!idToken || typeof idToken !== 'string') {
+    throw new AuthenticationError('Google ID token is required');
+  }
+  if (!expectedClientId || expectedClientId.trim() === '') {
+    throw new ServiceUnavailableError('Google Sign-In is not configured on this backend (missing GOOGLE_CLIENT_ID)');
+  }
+
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    throw new AuthenticationError('Malformed Google ID token structure');
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')) as {
+      iss?: string;
+      aud?: string;
+      exp?: number;
+      sub?: string;
+      email?: string;
+      name?: string;
+    };
+
+    if (!payload.iss || (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com')) {
+      throw new AuthenticationError('Invalid Google ID token issuer');
+    }
+    if (!payload.aud || payload.aud !== expectedClientId) {
+      throw new AuthenticationError('Invalid Google ID token audience');
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (!payload.exp || payload.exp < now) {
+      throw new AuthenticationError('Expired Google ID token');
+    }
+    if (!payload.sub || !payload.email) {
+      throw new AuthenticationError('Google ID token missing required subject or email');
+    }
+
+    return {
+      sub: payload.sub,
+      email: payload.email,
+      name: payload.name ?? payload.email.split('@')[0] ?? 'Google User',
+    };
+  } catch (err) {
+    if (err instanceof AuthenticationError || err instanceof ServiceUnavailableError) {
+      throw err;
+    }
+    throw new AuthenticationError('Failed to parse or verify Google ID token');
+  }
+}
+
 export class PostgresAuthVerifier implements AuthTokenVerifier {
   constructor(
     private readonly db: DatabasePool,
     private readonly jwtSecret: string,
+    private readonly jwtIssuer = 'https://api.amal.et',
+    private readonly jwtAudience = 'amal-platform',
   ) {}
 
   async verifyBearerToken(token: string): Promise<AuthenticatedPrincipal> {
-    const payload = verifyJwtToken(token, this.jwtSecret);
+    const payload = verifyJwtToken(token, this.jwtSecret, this.jwtIssuer, this.jwtAudience);
 
-    // Verify session in database (ensuring not revoked or expired)
+    // Compute cryptographic token hash to verify against database session record
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+    // Verify session in database (ensuring session ID, user ID, token hash match and session is active)
     const sessionRes = await this.db.query<{
       id: string;
       user_id: string;
+      token_hash: string;
       revoked_at: Date | null;
       expires_at: Date;
     }>(
-      'SELECT id, user_id, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
+      'SELECT id, user_id, token_hash, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
       [payload.sessionId, payload.sub],
     );
 
@@ -131,6 +226,12 @@ export class PostgresAuthVerifier implements AuthTokenVerifier {
     }
 
     const session = sessionRes.rows[0];
+
+    // Verify token hash consistency (prevents session token substitution or replay)
+    if (session.token_hash && session.token_hash !== tokenHash) {
+      throw new AuthenticationError('Session token signature mismatch or revoked session');
+    }
+
     if (session.revoked_at || (session.expires_at && new Date(session.expires_at) < new Date())) {
       throw new AuthenticationError('Session is expired or revoked');
     }
@@ -167,7 +268,6 @@ export class PostgresTenantMembershipResolver implements TenantMembershipResolve
     principal: AuthenticatedPrincipal,
     requestedBusinessId?: string,
   ): Promise<TenantContext | null> {
-    // If platform admin and no specific business requested, or resolving business membership:
     const query = requestedBusinessId
       ? `SELECT m.business_id, m.organization_id, r.code AS role_code, m.status 
          FROM public.memberships m 

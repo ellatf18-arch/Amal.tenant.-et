@@ -81,4 +81,15 @@ export const bankSubmissionBodySchema = z
     receiptStorageKey: z.string().trim().min(3).max(255),
 })
     .strict();
+export const passwordResetConfirmBodySchema = z
+    .object({
+    token: z.string().trim().min(10).max(255),
+    newPassword: z.string().min(8).max(128),
+})
+    .strict();
+export const googleAuthBodySchema = z
+    .object({
+    idToken: z.string().trim().min(20).max(4096),
+})
+    .strict();
 //# sourceMappingURL=validation.js.map

@@ -170,11 +170,11 @@ test('rate limiter enforces auth thresholds, emits headers, and resets after win
     });
     try {
         const r1 = await app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/request', payload: { email: 'a@amal.et' } });
-        assert.equal(r1.statusCode, 501);
+        assert.ok([200, 503].includes(r1.statusCode));
         assert.equal(r1.headers['x-ratelimit-limit'], '2');
         assert.equal(r1.headers['x-ratelimit-remaining'], '1');
         const r2 = await app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/request', payload: { email: 'a@amal.et' } });
-        assert.equal(r2.statusCode, 501);
+        assert.ok([200, 503].includes(r2.statusCode));
         assert.equal(r2.headers['x-ratelimit-remaining'], '0');
         const r3 = await app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/request', payload: { email: 'a@amal.et' } });
         assert.equal(r3.statusCode, 429);
@@ -183,7 +183,7 @@ test('rate limiter enforces auth thresholds, emits headers, and resets after win
         // Advance window -> allowed again
         fakeNow += 11_000;
         const r4 = await app.inject({ method: 'POST', url: '/api/v1/auth/password-reset/request', payload: { email: 'a@amal.et' } });
-        assert.equal(r4.statusCode, 501);
+        assert.ok([200, 503].includes(r4.statusCode));
         assert.equal(r4.headers['x-ratelimit-remaining'], '1');
     }
     finally {
