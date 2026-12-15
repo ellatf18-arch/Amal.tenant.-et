@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { AuthenticationError, BadRequestError, ForbiddenError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
+import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
 import type { AuditService } from '../../../security/audit.js';
 import {
@@ -65,9 +65,151 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   app.get('/api/v1/public/m/:slug', async (request) => {
     const params = parseWithSchema(slugParamSchema, request.params, 'params');
     const query = parseWithSchema(publicMenuQuerySchema, request.query, 'query');
-    throw new NotImplementedError(
-      `Public storefront query for "${params.slug}" (${query.lang}) will be wired to PostgreSQL in Phase 4.2/5`,
+
+    const bizRes = await deps.db.query<{
+      id: string;
+      slug: string;
+      name: string;
+      tagline_en: string;
+      tagline_am: string;
+      tagline_om: string;
+      city: string;
+      region: string;
+      country: string;
+      address: string;
+      opening_hours: string;
+      is_open: boolean;
+      phone: string;
+      whatsapp_handle: string | null;
+      telegram_handle: string | null;
+      cover_image_url: string | null;
+      logo_url: string | null;
+      direct_telebirr_number: string | null;
+      direct_cbe_birr_number: string | null;
+      direct_cbe_account: string | null;
+      direct_bank_notes: string | null;
+      category_code: string;
+      category_name_en: string;
+      category_name_am: string;
+      category_name_om: string;
+    }>(
+      `SELECT b.*, c.code AS category_code, c.name_en AS category_name_en, c.name_am AS category_name_am, c.name_om AS category_name_om
+       FROM public.businesses b
+       JOIN public.business_categories c ON c.id = b.category_id
+       WHERE b.slug = $1 AND b.is_published = TRUE AND b.deleted_at IS NULL`,
+      [params.slug],
     );
+
+    if (bizRes.rowCount === 0 || !bizRes.rows[0]) {
+      throw new NotFoundError(`Business storefront "${params.slug}" not found`);
+    }
+
+    const business = bizRes.rows[0];
+    const businessId = business.id;
+
+    const [catRes, prodRes] = await Promise.all([
+      deps.db.query<{
+        id: string;
+        name_en: string;
+        name_am: string;
+        name_om: string;
+        sort_order: number;
+      }>(
+        `SELECT id, name_en, name_am, name_om, sort_order
+         FROM public.product_categories
+         WHERE business_id = $1 AND is_visible = TRUE AND deleted_at IS NULL
+         ORDER BY sort_order ASC, name_en ASC`,
+        [businessId],
+      ),
+      deps.db.query<{
+        id: string;
+        category_id: string;
+        name_en: string;
+        name_am: string;
+        name_om: string;
+        description_en: string;
+        description_am: string;
+        description_om: string;
+        ingredients_text: string;
+        variants_text: string | null;
+        price_etb_cents: string;
+        dietary_tag: string;
+        cdn_url: string | null;
+      }>(
+        `SELECT p.id, p.category_id, p.name_en, p.name_am, p.name_om,
+                p.description_en, p.description_am, p.description_om,
+                p.ingredients_text, p.variants_text, p.price_etb_cents, p.dietary_tag,
+                m.cdn_url
+         FROM public.products p
+         LEFT JOIN public.product_media m ON m.product_id = p.id AND m.is_primary = TRUE
+         WHERE p.business_id = $1 AND p.is_available = TRUE AND p.deleted_at IS NULL
+         ORDER BY p.sort_order ASC, p.name_en ASC`,
+        [businessId],
+      ),
+    ]);
+
+    const lang = query.lang;
+    const getLocalized = (en: string, am: string, om: string) => {
+      if (lang === 'AM' && am) return am;
+      if (lang === 'OM' && om) return om;
+      return en;
+    };
+
+    return {
+      success: true,
+      storefront: {
+        id: business.id,
+        slug: business.slug,
+        name: business.name,
+        tagline: getLocalized(business.tagline_en, business.tagline_am, business.tagline_om),
+        category: {
+          code: business.category_code,
+          name: getLocalized(business.category_name_en, business.category_name_am, business.category_name_om),
+        },
+        location: {
+          city: business.city,
+          region: business.region,
+          country: business.country,
+          address: business.address,
+        },
+        contact: {
+          phone: business.phone,
+          whatsapp: business.whatsapp_handle,
+          telegram: business.telegram_handle,
+        },
+        operations: {
+          openingHours: business.opening_hours,
+          isOpen: business.is_open,
+        },
+        branding: {
+          coverImageUrl: business.cover_image_url,
+          logoUrl: business.logo_url,
+        },
+        directPayment: {
+          telebirr: business.direct_telebirr_number,
+          cbeBirr: business.direct_cbe_birr_number,
+          cbeAccount: business.direct_cbe_account,
+          notes: business.direct_bank_notes,
+        },
+        categories: catRes.rows.map((c) => ({
+          id: c.id,
+          name: getLocalized(c.name_en, c.name_am, c.name_om),
+          sortOrder: c.sort_order,
+        })),
+        products: prodRes.rows.map((p) => ({
+          id: p.id,
+          categoryId: p.category_id,
+          name: getLocalized(p.name_en, p.name_am, p.name_om),
+          description: getLocalized(p.description_en, p.description_am, p.description_om),
+          ingredients: p.ingredients_text,
+          variants: p.variants_text,
+          priceEtbCents: Number(p.price_etb_cents),
+          priceEtb: Number(p.price_etb_cents) / 100,
+          dietaryTag: p.dietary_tag,
+          imageUrl: p.cdn_url,
+        })),
+      },
+    };
   });
 
   // Auth Contract Routes (Zod-validated, rate-limited, secure hashing & JWT session issuance)
@@ -245,8 +387,61 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     '/api/v1/businesses/me/profile',
     { preHandler: [requireAuth, requireBusinessEditor] },
     async (request) => {
-      parseWithSchema(updateBusinessProfileBodySchema, request.body, 'body');
-      throw new NotImplementedError('Business profile persistence will be activated in Phase 4.2/5');
+      const body = parseWithSchema(updateBusinessProfileBodySchema, request.body, 'body');
+      const tenant = request.tenant;
+      if (!tenant) {
+        throw new ForbiddenError('Tenant context required');
+      }
+      const businessId = tenant.businessId;
+
+      const updates: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+
+      const mapping: Record<string, keyof typeof body> = {
+        name: 'name',
+        tagline_en: 'taglineEn',
+        tagline_am: 'taglineAm',
+        tagline_om: 'taglineOm',
+        opening_hours: 'openingHours',
+        address: 'address',
+        phone: 'phone',
+        whatsapp_handle: 'whatsappHandle',
+        telegram_handle: 'telegramHandle',
+        is_open: 'isOpen',
+        direct_telebirr_number: 'directTelebirrNumber',
+        direct_cbe_birr_number: 'directCbeBirrNumber',
+        direct_cbe_account: 'directCbeAccount',
+      };
+
+      for (const [col, key] of Object.entries(mapping)) {
+        if (body[key] !== undefined) {
+          updates.push(`${col} = $${idx++}`);
+          values.push(body[key]);
+        }
+      }
+
+      if (updates.length === 0) {
+        return { success: true, message: 'No changes provided' };
+      }
+
+      updates.push(`updated_at = now()`);
+      values.push(businessId);
+
+      const query = `UPDATE public.businesses SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *`;
+      const res = await deps.db.query(query, values);
+
+      await deps.audit.record({
+        actorUserId: request.principal?.userId ?? null,
+        actorEmail: request.principal?.email ?? 'system@amal.et',
+        businessId,
+        action: 'BUSINESS_PROFILE_UPDATED',
+        target: 'business_profile',
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+
+      return { success: true, business: res.rows[0] };
     },
   );
 
