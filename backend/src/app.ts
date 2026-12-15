@@ -66,6 +66,8 @@ export function buildApp(options: BuildAppOptions): AmalBackendInstance {
 
   registerHealthRoutes(app, config, db, startedAtMs);
   registerV1Routes(app, {
+    db,
+    jwtSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || 'amal_default_dev_secret_key_32_chars_min',
     audit,
     ...(options.authVerifier ? { authVerifier: options.authVerifier } : {}),
     ...(options.tenantResolver ? { tenantResolver: options.tenantResolver } : {}),

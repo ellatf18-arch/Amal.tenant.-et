@@ -1,63 +1,162 @@
-import { NotImplementedError, ValidationError } from '../../../errors/appError.js';
+import crypto from 'node:crypto';
+import { AuthenticationError, BadRequestError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
 import { buildRequireAuthenticatedHook, buildRequireTenantRoleHook, } from '../../../security/authContext.js';
+import { hashPassword, verifyPassword, signJwt, PostgresAuthVerifier, PostgresTenantMembershipResolver } from '../../../security/authVerifier.js';
 import { bankSubmissionBodySchema, loginBodySchema, parseWithSchema, passwordResetRequestBodySchema, publicMenuQuerySchema, registerBodySchema, slugParamSchema, updateBusinessProfileBodySchema, uuidParamSchema, } from '../../validation.js';
 export function registerV1Routes(app, deps) {
-    const requireAuth = buildRequireAuthenticatedHook(deps.authVerifier);
-    const requireBusinessEditor = buildRequireTenantRoleHook(new Set(['OWNER', 'MANAGER', 'ORG_ADMIN']), deps.tenantResolver);
-    const requireOwner = buildRequireTenantRoleHook(new Set(['OWNER', 'ORG_ADMIN']), deps.tenantResolver);
-    const requireAdmin = buildRequireTenantRoleHook(new Set(['PLATFORM_ADMIN']), deps.tenantResolver);
+    const jwtSecret = deps.jwtSecret || crypto.randomBytes(32).toString('hex');
+    const verifier = deps.authVerifier ?? new PostgresAuthVerifier(deps.db, jwtSecret);
+    const resolver = deps.tenantResolver ?? new PostgresTenantMembershipResolver(deps.db);
+    const requireAuth = buildRequireAuthenticatedHook(verifier);
+    const requireBusinessEditor = buildRequireTenantRoleHook(new Set(['OWNER', 'MANAGER', 'ORG_ADMIN']), resolver);
+    const requireOwner = buildRequireTenantRoleHook(new Set(['OWNER', 'ORG_ADMIN']), resolver);
+    const requireAdmin = buildRequireTenantRoleHook(new Set(['PLATFORM_ADMIN']), resolver);
     app.get('/api/v1', async () => ({
         service: 'AMAL 2027 API',
         apiVersion: 'v1',
-        phase: '4.1-foundation',
+        phase: '4.3-auth-security',
         mvpPriority: 'DIGITAL_MENU_QR',
-        endpointsImplemented: ['/health', '/health/live', '/health/ready', '/api/v1/health', '/api/v1'],
+        endpointsImplemented: [
+            '/health',
+            '/health/live',
+            '/health/ready',
+            '/api/v1/health',
+            '/api/v1',
+            '/api/v1/auth/register',
+            '/api/v1/auth/login',
+            '/api/v1/auth/logout',
+        ],
         plannedRoutesFile: 'backend/api/openapi.v1.yaml',
     }));
-    // Public Zero-Login Storefront DTO route (Phase 4.2/5 DB implementation)
+    // Public Zero-Login Storefront DTO route
     app.get('/api/v1/public/m/:slug', async (request) => {
         const params = parseWithSchema(slugParamSchema, request.params, 'params');
         const query = parseWithSchema(publicMenuQuerySchema, request.query, 'query');
-        throw new NotImplementedError(`Public storefront query for "${params.slug}" (${query.lang}) will be wired to PostgreSQL in Phase 4.2`);
+        throw new NotImplementedError(`Public storefront query for "${params.slug}" (${query.lang}) will be wired to PostgreSQL in Phase 4.2/5`);
     });
-    // Auth Contract Routes (Zod-validated, rate-limited, no fake auth)
+    // Auth Contract Routes (Zod-validated, rate-limited, secure hashing & JWT session issuance)
     app.post('/api/v1/auth/register', async (request) => {
         const body = parseWithSchema(registerBodySchema, request.body, 'body');
+        // Check if email already exists
+        const existing = await deps.db.query('SELECT id FROM public.users WHERE email = $1', [body.email.toLowerCase().trim()]);
+        if (existing.rowCount && existing.rowCount > 0) {
+            throw new BadRequestError('Email address is already registered');
+        }
+        const passwordHash = await hashPassword(body.password);
+        const userRes = await deps.db.query(`INSERT INTO public.users (email, password_hash, full_name, auth_provider)
+       VALUES ($1, $2, $3, 'EMAIL')
+       RETURNING id, email, full_name, is_platform_admin`, [body.email.toLowerCase().trim(), passwordHash, body.fullName.trim()]);
+        const user = userRes.rows[0];
+        if (!user) {
+            throw new BadRequestError('Failed to create user account');
+        }
+        // Create session in auth_sessions
+        const sessionId = crypto.randomUUID();
+        const tokenHash = crypto.createHash('sha256').update(sessionId).digest('hex');
+        const expiresAt = new Date(Date.now() + 86400 * 1000); // 24 hours
+        await deps.db.query(`INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+       VALUES ($1, $2, $3, $4, $5)`, [sessionId, user.id, tokenHash, expiresAt, request.ip]);
+        const accessToken = signJwt({
+            sub: user.id,
+            email: user.email,
+            isPlatformAdmin: user.is_platform_admin,
+            sessionId,
+        }, jwtSecret);
         await deps.audit.record({
-            actorUserId: null,
-            actorEmail: body.email,
+            actorUserId: user.id,
+            actorEmail: user.email,
             businessId: null,
-            action: 'AUTH_REGISTER_ATTEMPT_PHASE_4_1',
-            target: body.createNewBusiness ? 'business_signup' : 'user_signup',
+            action: 'AUTH_REGISTER_SUCCESS',
+            target: 'user_signup',
             sourceIp: request.ip,
             requestId: String(request.id),
         });
-        throw new NotImplementedError('User registration will be activated in Phase 4.2 auth implementation');
+        return {
+            success: true,
+            accessToken,
+            user: {
+                id: user.id,
+                email: user.email,
+                fullName: user.full_name,
+                isPlatformAdmin: user.is_platform_admin,
+            },
+        };
     });
     app.post('/api/v1/auth/login', async (request) => {
         const body = parseWithSchema(loginBodySchema, request.body, 'body');
+        const userRes = await deps.db.query(`SELECT id, email, password_hash, full_name, is_platform_admin, deleted_at
+       FROM public.users
+       WHERE email = $1 AND deleted_at IS NULL`, [body.email.toLowerCase().trim()]);
+        const user = userRes.rows[0];
+        const passwordValid = user && user.password_hash ? await verifyPassword(body.password, user.password_hash) : false;
+        if (!user || !passwordValid) {
+            await deps.audit.record({
+                actorUserId: null,
+                actorEmail: body.email,
+                businessId: null,
+                action: 'AUTH_LOGIN_FAILED',
+                target: 'password_login',
+                sourceIp: request.ip,
+                requestId: String(request.id),
+            });
+            // Generic error message to prevent account enumeration
+            throw new AuthenticationError('Invalid email or password');
+        }
+        const sessionId = crypto.randomUUID();
+        const tokenHash = crypto.createHash('sha256').update(sessionId).digest('hex');
+        const expiresAt = new Date(Date.now() + 86400 * 1000);
+        await deps.db.query(`INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+       VALUES ($1, $2, $3, $4, $5)`, [sessionId, user.id, tokenHash, expiresAt, request.ip]);
+        const accessToken = signJwt({
+            sub: user.id,
+            email: user.email,
+            isPlatformAdmin: user.is_platform_admin,
+            sessionId,
+        }, jwtSecret);
         await deps.audit.record({
-            actorUserId: null,
-            actorEmail: body.email,
+            actorUserId: user.id,
+            actorEmail: user.email,
             businessId: null,
-            action: 'AUTH_LOGIN_ATTEMPT_PHASE_4_1',
+            action: 'AUTH_LOGIN_SUCCESS',
             target: 'password_login',
             sourceIp: request.ip,
             requestId: String(request.id),
         });
-        throw new NotImplementedError('Credential authentication will be activated in Phase 4.2');
+        return {
+            success: true,
+            accessToken,
+            user: {
+                id: user.id,
+                email: user.email,
+                fullName: user.full_name,
+                isPlatformAdmin: user.is_platform_admin,
+            },
+        };
     });
     app.post('/api/v1/auth/password-reset/request', async (request) => {
         parseWithSchema(passwordResetRequestBodySchema, request.body, 'body');
-        throw new NotImplementedError('Password reset token dispatch will be activated in Phase 4.2');
+        throw new NotImplementedError('Password reset token dispatch will be activated in Phase 4.3+');
     });
-    app.post('/api/v1/auth/logout', { preHandler: [requireAuth] }, async () => {
-        throw new NotImplementedError('Session revocation will be activated in Phase 4.2');
+    app.post('/api/v1/auth/logout', { preHandler: [requireAuth] }, async (request) => {
+        const principal = request.principal;
+        if (principal && principal.sessionId) {
+            await deps.db.query('UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1', [principal.sessionId]);
+            await deps.audit.record({
+                actorUserId: principal.userId,
+                actorEmail: principal.email,
+                businessId: null,
+                action: 'AUTH_LOGOUT_SUCCESS',
+                target: 'session_revocation',
+                sourceIp: request.ip,
+                requestId: String(request.id),
+            });
+        }
+        return { success: true, message: 'Logged out successfully' };
     });
     // Business Tenant Routes (Fail closed: 401 without Bearer token, never trusts client tenant IDs)
     app.patch('/api/v1/businesses/me/profile', { preHandler: [requireAuth, requireBusinessEditor] }, async (request) => {
         parseWithSchema(updateBusinessProfileBodySchema, request.body, 'body');
-        throw new NotImplementedError('Business profile persistence will be activated in Phase 4.2');
+        throw new NotImplementedError('Business profile persistence will be activated in Phase 4.2/5');
     });
     app.post('/api/v1/businesses/me/subscriptions/bank-submissions', { preHandler: [requireAuth, requireOwner] }, async (request) => {
         const idempotencyKey = request.headers['idempotency-key'];
@@ -67,18 +166,17 @@ export function registerV1Routes(app, deps) {
             ]);
         }
         parseWithSchema(bankSubmissionBodySchema, request.body, 'body');
-        throw new NotImplementedError('Manual bank submission persistence will be activated in Phase 4.2');
+        throw new NotImplementedError('Manual bank submission persistence will be activated in Phase 4.2/5');
     });
-    // Additional OpenAPI v1 route placeholders guarded fail-closed
     app.get('/api/v1/businesses/me/qr', { preHandler: [requireAuth, requireBusinessEditor] }, async () => {
-        throw new NotImplementedError('Canonical QR retrieval will be activated in Phase 4.2');
+        throw new NotImplementedError('Canonical QR retrieval will be activated in Phase 4.2/5');
     });
     app.get('/api/v1/admin/tenants', { preHandler: [requireAuth, requireAdmin] }, async () => {
-        throw new NotImplementedError('Admin tenant directory will be activated in Phase 4.2');
+        throw new NotImplementedError('Admin tenant directory will be activated in Phase 4.2/5');
     });
     app.post('/api/v1/admin/payments/reviews/:submissionId', { preHandler: [requireAuth, requireAdmin] }, async (request) => {
         parseWithSchema(uuidParamSchema('submissionId'), request.params, 'params');
-        throw new NotImplementedError('Manual payment review will be activated in Phase 4.2');
+        throw new NotImplementedError('Manual payment review will be activated in Phase 4.2/5');
     });
 }
 //# sourceMappingURL=index.js.map
