@@ -23,7 +23,7 @@ No cloud resources, DNS, database, or production deployment are created by these
 
 On the host, copy deploy/.env.production.example to deploy/.env.production and replace all placeholders. Protect the file with chmod 600 and do not commit it.
 
-DATABASE_URL is injected only into the API service. MIGRATION_DATABASE_URL is injected only into the one-shot migration service; it is not passed to the API container. JWT_ACCESS_SECRET must be a newly generated random value of at least 32 characters. Keep both database URLs out of source control, logs, screenshots, and chat.
+DATABASE_URL is injected only into the API service. MIGRATION_DATABASE_URL is injected only into the one-shot migration service; it is not passed to the API container. The migrator receives a clearly labeled, non-secret placeholder for the shared JWT configuration validator; it does not serve HTTP traffic or issue tokens. JWT_ACCESS_SECRET must be a newly generated random value of at least 32 characters. Keep both database URLs out of source control, logs, screenshots, and chat.
 
 The runtime login must be non-privileged and inherit amal_app_runtime. Never use neondb_owner as DATABASE_URL.
 
