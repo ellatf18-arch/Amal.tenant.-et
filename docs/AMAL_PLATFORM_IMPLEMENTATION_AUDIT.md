@@ -100,6 +100,32 @@ The previously inspected Neon staging branch has a different schema lineage from
 
 Do not point the current backend at that staging database or run the repository migrations against it until the schema lineage is reconciled. No Neon schema/data changes were made during this audit.
 
+## 4A. Confirmed Neon schema error (read-only verification, 2026-12-17)
+
+Connected project: `my-neon-project` (`calm-silence-00307864`), PostgreSQL 18, Free plan.
+Both branches were inspected using read-only catalog queries:
+- `amal-staging`: `br-broad-moon-awxhzov2`
+- `production`: `br-plain-glade-awij5ll6`
+
+The immediate migrator incompatibility is confirmed:
+- Both branches have `public.schema_migrations(filename, checksum, applied_at)`.
+- Current backend migrator expects `public.schema_migrations(version, filename, checksum_sha256, applied_at)`.
+- The current migrator executes `SELECT version, filename, checksum_sha256 ...`, so the existing Neon table cannot satisfy that query.
+- Both branches record two different applied migration files with numeric prefix `010`; the repository migrator currently rejects duplicate numeric migration versions.
+- Production has applied `012_menu_analytics_events.sql`; staging has not. Their migration histories are not identical.
+
+There is a deeper application-schema mismatch beyond the tracking table:
+- Neon has `public.sessions(id_hash, user_id, expires_at, created_at)`, not the backend's expected `public.auth_sessions` with `token_hash`, `revoked_at`, and related fields.
+- Neon has `public.business_memberships(business_id, user_id, role, created_at)`, not the backend's expected `public.memberships` and role foreign-key model.
+- Neon `public.users` has `name`, `role`, and `status`, while the current backend expects fields including `full_name`, `is_platform_admin`, and `deleted_at`.
+- Neon `public.businesses` and menu tables use a different column model from the repository's current initial schema.
+
+Security catalog inspection also found RLS enabled but not forced on tenant tables; `users`, `sessions`, `password_reset_tokens`, `login_attempt_limits`, and migration history have no RLS. These conditions do not establish production-grade isolation.
+
+**Conclusion:** This is not a Neon connectivity/password problem. The connected Neon database is from a different schema generation than the current backend. Merely adding missing migration-tracking columns would hide the first error but leave authentication, membership, and business-menu queries incompatible. Do not point the current backend at either branch yet.
+
+**Safe remediation path:** keep the existing Neon project untouched as a preserved reference; establish a clean, versioned AMAL database baseline on a disposable/new database target; apply reviewed migrations and real PostgreSQL tests there; then cut the backend over only after schema compatibility, data-preservation, and security checks pass. Do not replay migration 007's destructive cleanup.
+
 ## 5. Recommended delivery sequence
 
 ### Gate A — establish one authoritative architecture
