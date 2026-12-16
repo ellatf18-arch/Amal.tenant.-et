@@ -1,0 +1,72 @@
+# AMAL Digital Menu + QR MVP — Release Handoff
+
+## Current implementation status
+
+The feature branch contains:
+- User registration with optional atomic first-business creation and OWNER membership.
+- Tenant-scoped category/product CRUD.
+- Owner-only menu publishing.
+- Canonical public menu URL: `https://amal.et/m/<slug>`.
+- Race-safe primary QR record and generated SVG QR download.
+- Lightweight owner portal in `web-owner/`.
+- Public customer menu in `web-menu/`.
+- PostgreSQL migrations 001–011 and expanded RLS/security smoke tests.
+
+GitHub Actions run `49919969676` passed the JavaScript checks, backend typecheck/tests, migrations 001–011 on PostgreSQL 16, and PostgreSQL tenant/security smoke tests.
+
+## Required GitHub Actions secret
+
+The optional live Node-to-Neon test is skipped until this repository secret exists:
+
+- Name: `AMAL_NEON_RUNTIME_DATABASE_URL`
+- Purpose: opt-in live Node.js `pg` pool integration test.
+- Target: separate Neon validation project, branch `migration-validation-3`, database `neondb`.
+- Login role: dedicated non-privileged login that inherits `amal_app_runtime`; never use `neondb_owner`.
+
+Add it in GitHub → repository Settings → Secrets and variables → Actions → New repository secret. Obtain the connection string from Neon for the dedicated runtime login. Do not paste credentials into chat, source files, commits or pull-request comments.
+
+## Production backend environment
+
+When production hosting is selected, configure these server-side variables in the hosting provider's secret manager:
+
+| Variable | Required value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `DB_REQUIRED` | `true` |
+| `DB_SSL_MODE` | `require` |
+| `DATABASE_URL` | Production database URL for a dedicated login inheriting `amal_app_runtime` |
+| `MIGRATION_DATABASE_URL` | Separate privileged migration-only URL; never expose to the API runtime |
+| `JWT_ACCESS_SECRET` | Random secret, at least 32 characters |
+| `JWT_ISSUER` | `https://api.amal.et` |
+| `JWT_AUDIENCE` | `amal-platform` |
+| `CORS_ALLOWED_ORIGINS` | `https://amal.et` (add `https://www.amal.et` only if that origin is used) |
+
+The application runtime must never connect as the migration owner. The migration CLI requires `MIGRATION_DATABASE_URL` and uses migration-only connection mode.
+
+## Hosting and domain configuration
+
+- API origin: `https://api.amal.et`.
+- Customer menu app: serve `web-menu/`.
+- Owner portal: serve `web-owner/` at `/owner/`.
+- Rewrite `/m/:slug` to `/web-menu/index.html` while preserving the path.
+- Rewrite `/owner` to `/web-owner/index.html`.
+- Configure HTTPS and CORS for the actual deployed origin.
+- The public menu requires no customer login or app installation.
+
+No hosting provider has been selected or connected for this repository, so these rewrites and DNS records have not been applied.
+
+## Remaining product/integration work
+
+1. Complete live Node-to-Neon runtime and pool-context integration after the Actions secret is configured.
+2. Select and configure a verified email delivery provider. Password-reset requests currently return HTTP 503 and do not create an undeliverable token.
+3. Add product image upload and business direct-payment profile editing.
+4. Configure hosting/DNS/rewrites and perform end-to-end browser tests.
+5. Review the old Neon schema mismatch and prepare a separate cutover plan. The old project remains untouched.
+
+## Safety and release status
+
+- Pull request #1 remains draft and unmerged.
+- Phase 4.2 is not approved for production.
+- No production database has been modified.
+- No production deployment has been performed.
+- The separate Neon validation branch has had idempotent migration 010/011 DDL checks applied directly; those statements remain to be replayed and recorded by the migration runner when migration credentials are configured.
