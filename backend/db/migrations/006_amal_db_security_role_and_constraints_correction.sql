@@ -38,7 +38,7 @@ DROP POLICY IF EXISTS expenses_delete ON public.expenses;
 -- =========================================================================
 
 -- Helper to check if current user holds specific business role code(s)
-CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, allowed_role_codes TEXT[]) RETURNS BOOLEAN AS $$
+CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, allowed_role_codes TEXT[]) RETURNS BOOLEAN AS $$$
     SELECT EXISTS (
         SELECT 1
         FROM public.memberships m
