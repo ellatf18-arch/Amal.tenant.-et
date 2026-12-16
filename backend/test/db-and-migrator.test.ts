@@ -170,7 +170,6 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
       '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
       '008_amal_least_privilege_grants_and_precheck_report.sql',
       '009_amal_final_security_hardening.sql',
-    '010_tighten_auth_column_update_grants.sql',
       '010_tighten_auth_column_update_grants.sql',
     ],
   );
@@ -229,6 +228,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
+    '010_tighten_auth_column_update_grants.sql',
   ]);
   assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
 
@@ -248,6 +248,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
+    '010_tighten_auth_column_update_grants.sql',
   ]);
 
   // Refuses modified migration checksum instead of resetting schema
