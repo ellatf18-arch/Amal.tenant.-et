@@ -268,7 +268,7 @@ export async function verifyGoogleIdToken(
   let signatureValid = false;
   try {
     const publicKey = crypto.createPublicKey({
-      key: { kty: jwk.kty, n: jwk.n, e: jwk.e } as JsonWebKey,
+      key: { kty: jwk.kty, n: jwk.n, e: jwk.e } as import('node:crypto').JsonWebKey,
       format: 'jwk',
     });
     signatureValid = crypto.verify(
