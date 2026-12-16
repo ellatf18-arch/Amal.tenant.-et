@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { qrcode } from '../src/vendor/qrcode-generator.js';
+import { createQrCode } from '../src/vendor/qrcode-generator.js';
 
 test('AMAL canonical menu URL generates a standalone SVG QR code', () => {
   const payload = 'https://amal.et/m/kebena-coffee-a1b2c3';
-  const code = qrcode(0, 'M');
+  const code = createQrCode(0, 'M');
   code.addData(payload);
   code.make();
 
