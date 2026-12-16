@@ -208,6 +208,31 @@ BEGIN
          '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
   FROM public.roles WHERE code = 'OWNER';
 
+  -- Audit inserts must bind both the actor and any tenant to the RLS identity.
+  INSERT INTO public.audit_logs (actor_user_id, actor_email, business_id, action, target)
+  VALUES (
+    '10000000-0000-4000-8000-000000000001',
+    'tenant-a@example.test',
+    '20000000-0000-4000-8000-000000000001',
+    'SMOKE_TEST',
+    'tenant-a'
+  );
+
+  BEGIN
+    INSERT INTO public.audit_logs (actor_user_id, actor_email, business_id, action, target)
+    VALUES (
+      '10000000-0000-4000-8000-000000000001',
+      'tenant-a@example.test',
+      '20000000-0000-4000-8000-000000000002',
+      'SMOKE_TEST',
+      'tenant-b'
+    );
+    RAISE EXCEPTION 'Tenant A wrote an audit event for Tenant B';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
   SELECT count(*) INTO v_visible_categories
   FROM public.product_categories
   WHERE id IN (
