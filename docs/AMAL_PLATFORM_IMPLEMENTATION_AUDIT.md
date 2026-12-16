@@ -411,3 +411,18 @@ Added migration `011_one_primary_qr_record_per_business.sql`:
 The API now uses `INSERT ... ON CONFLICT ... DO NOTHING` and re-reads the winning row after a concurrent insert. The PostgreSQL smoke test asserts that a second primary QR record is rejected.
 
 The Neon validation branch had no pre-existing duplicates; the unique index was applied and verified there. The default branch and old production project remain unchanged.
+
+
+### Full CI result for migrations 001–011 and owner portal
+
+GitHub Actions run `49919661030` for commit `b5f3cf39` **passed**:
+- Public menu JavaScript syntax check.
+- Owner portal JavaScript syntax check.
+- Backend TypeScript typecheck.
+- Backend unit/integration test suite.
+- Migrations 001–011 applied to disposable PostgreSQL 16.
+- Expanded PostgreSQL RLS, tenant-isolation, support dual-control, business onboarding, menu publishing and QR uniqueness smoke tests.
+
+The optional Node.js-to-Neon integration step did not run because `AMAL_NEON_RUNTIME_DATABASE_URL` is not configured as a GitHub Actions secret. The Neon PostgreSQL 18 validation branch has had the 010/011 DDL checks applied directly; those DDL checks were not entered into its migration ledger, so the migrator will safely replay the idempotent statements and record their checksums when the migration connection is configured.
+
+Password-reset request now returns HTTP 503 until an email delivery provider is configured. It no longer stores a token that cannot be delivered or falsely claims an email was sent.
