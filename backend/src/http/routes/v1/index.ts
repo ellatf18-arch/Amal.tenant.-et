@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
+import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ServiceUnavailableError, ValidationError } from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
 import type { AuditService } from '../../../security/audit.js';
 import {
@@ -34,6 +34,17 @@ export interface V1RouteDependencies {
   googleClientId?: string;
   authVerifier?: AuthTokenVerifier;
   tenantResolver?: TenantMembershipResolver;
+}
+
+function createBusinessSlug(name: string): string {
+  const base = name
+    .normalize('NFKD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 56) || 'business';
+  return `${base}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
 export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies): void {
@@ -239,7 +250,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   });
 
   // Auth Contract Routes (Zod-validated, rate-limited, secure hashing & JWT session issuance)
-  app.post('/api/v1/auth/register', async (request) => {
+  app.post('/api/v1/auth/register', async (request, reply) => {
     const body = parseWithSchema(registerBodySchema, request.body, 'body');
 
     const email = body.email.toLowerCase().trim();
@@ -264,7 +275,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     );
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    const user = await deps.db.withNewUserTransaction(userId, async (client) => {
+    const registration = await deps.db.withNewUserTransaction(userId, async (client) => {
       const userRes = await client.query<{
         id: string;
         email: string;
@@ -278,19 +289,103 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       );
       const createdUser = userRes.rows[0];
       if (!createdUser) {
-        throw new BadRequestError('Failed to create user account');
+        throw new ServiceUnavailableError('User account creation did not return a database record');
       }
+
       await client.query(
         `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
          VALUES ($1, $2, $3, $4, $5)`,
         [sessionId, userId, tokenHash, expiresAt, request.ip],
       );
-      return createdUser;
+
+      let createdBusiness: {
+        id: string;
+        slug: string;
+        name: string;
+        categoryCode: string;
+        city: string;
+        address: string;
+        phone: string;
+        published: boolean;
+      } | null = null;
+
+      if (body.createNewBusiness) {
+        const categoryCode = body.categoryCode!.trim().toUpperCase();
+        const categoryRes = await client.query<{
+          id: string;
+          code: string;
+          supports_menu_catalog: boolean;
+        }>(
+          'SELECT id, code, supports_menu_catalog FROM public.business_categories WHERE code = $1',
+          [categoryCode],
+        );
+        const category = categoryRes.rows[0];
+        if (!category || !category.supports_menu_catalog) {
+          throw new BadRequestError('Selected business category is unavailable for digital menus');
+        }
+
+        const ownerRoleRes = await client.query<{ id: string }>(
+          "SELECT id FROM public.roles WHERE code = 'OWNER' AND scope_type = 'BUSINESS' LIMIT 1",
+        );
+        const ownerRole = ownerRoleRes.rows[0];
+        if (!ownerRole) {
+          throw new ServiceUnavailableError('Business OWNER role is not configured');
+        }
+
+        const slug = createBusinessSlug(body.businessName!);
+        const city = body.city?.trim() || 'Jimma';
+        const businessRes = await client.query<{
+          id: string;
+          slug: string;
+          name: string;
+          city: string;
+          address: string;
+          phone: string;
+          is_published: boolean;
+        }>(
+          `INSERT INTO public.businesses
+             (owner_user_id, category_id, slug, name, city, address, phone, is_published)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
+           RETURNING id, slug, name, city, address, phone, is_published`,
+          [
+            userId,
+            category.id,
+            slug,
+            body.businessName!.trim(),
+            city,
+            body.businessAddress!.trim(),
+            body.phone!.trim(),
+          ],
+        );
+        const business = businessRes.rows[0];
+        if (!business) {
+          throw new ServiceUnavailableError('Business creation did not return a database record');
+        }
+
+        await client.query(
+          `INSERT INTO public.memberships (user_id, business_id, role_id, status)
+           VALUES ($1, $2, $3, 'ACTIVE')`,
+          [userId, business.id, ownerRole.id],
+        );
+
+        createdBusiness = {
+          id: business.id,
+          slug: business.slug,
+          name: business.name,
+          categoryCode: category.code,
+          city: business.city,
+          address: business.address,
+          phone: business.phone,
+          published: business.is_published,
+        };
+      }
+
+      return { user: createdUser, business: createdBusiness };
     });
 
     await deps.audit.record({
-      actorUserId: user.id,
-      actorEmail: user.email,
+      actorUserId: registration.user.id,
+      actorEmail: registration.user.email,
       businessId: null,
       action: 'AUTH_REGISTER_SUCCESS',
       target: 'user_signup',
@@ -298,16 +393,29 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       requestId: String(request.id),
     });
 
-    return {
+    if (registration.business) {
+      await deps.audit.record({
+        actorUserId: registration.user.id,
+        actorEmail: registration.user.email,
+        businessId: registration.business.id,
+        action: 'BUSINESS_REGISTERED',
+        target: 'business_onboarding',
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+    }
+
+    return reply.code(201).send({
       success: true,
       accessToken,
       user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.full_name,
-        isPlatformAdmin: user.is_platform_admin,
+        id: registration.user.id,
+        email: registration.user.email,
+        fullName: registration.user.full_name,
+        isPlatformAdmin: registration.user.is_platform_admin,
       },
-    };
+      business: registration.business,
+    });
   });
 
   app.post('/api/v1/auth/login', async (request) => {
