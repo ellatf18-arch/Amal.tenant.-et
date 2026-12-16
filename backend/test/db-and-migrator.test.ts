@@ -24,6 +24,7 @@ const safeDbRole = {
   session_role_can_create_database: false,
   session_role_can_create_role: false,
   session_role_can_replicate: false,
+  session_role_has_privileged_membership: false,
 };
 
 test('PostgresDatabasePool handles unconfigured DB and transaction rollback safely', async () => {
@@ -113,6 +114,44 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
   assert.equal(executedQueries[1]?.text, 'BEGIN');
   assert.equal(executedQueries[2]?.text, 'ROLLBACK');
   assert.equal(releasedWithError, true);
+});
+
+test('runtime pool rejects inherited privileged memberships and role switching', async () => {
+  const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+  for (const roleOverride of [
+    { session_role_has_privileged_membership: true },
+    { current_user_name: 'amal_escalated_role' },
+  ]) {
+    const executed: string[] = [];
+    const role = { ...safeDbRole, ...roleOverride };
+    const mockPool: PgPoolLike = {
+      async query<T extends Record<string, unknown>>() {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      },
+      async connect() {
+        return {
+          async query(text: string) {
+            executed.push(text);
+            if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+              return { rows: [role], rowCount: 1 } as unknown as QueryResult;
+            }
+            return { rows: [], rowCount: 0 } as unknown as QueryResult;
+          },
+          release() {},
+        } as never;
+      },
+      async end() {},
+    };
+    const db = new PostgresDatabasePool(
+      { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
+      silentLogger,
+      mockPool,
+    );
+
+    await assert.rejects(() => db.query('SELECT 1'), ServiceUnavailableError);
+    assert.equal(executed.length, 1);
+    assert.ok(executed[0]?.includes('pg_catalog.pg_has_role'));
+  }
 });
 
 test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in prod, and detect checksum drift', async () => {
