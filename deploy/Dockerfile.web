@@ -1,0 +1,5 @@
+FROM caddy:2-alpine
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY web-menu/ /srv/web-menu/
+COPY web-owner/ /srv/web-owner/
+EXPOSE 80 443 443/udp
