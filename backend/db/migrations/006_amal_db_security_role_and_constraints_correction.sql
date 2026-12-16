@@ -188,6 +188,8 @@ DECLARE
     v_media BIGINT;
     v_departments BIGINT;
     v_purchase_orders BIGINT;
+    v_employees BIGINT;
+    v_qr_records BIGINT;
 BEGIN
     SELECT count(*) INTO v_products
     FROM public.products p
@@ -221,10 +223,26 @@ BEGIN
           WHERE s.business_id = po.business_id AND s.id = po.supplier_id
       );
 
-    IF v_products + v_media + v_departments + v_purchase_orders > 0 THEN
+    SELECT count(*) INTO v_employees
+    FROM public.employees e
+    WHERE e.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = e.business_id AND b.id = e.branch_id
+      );
+
+    SELECT count(*) INTO v_qr_records
+    FROM public.qr_records qr
+    WHERE qr.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = qr.business_id AND b.id = qr.branch_id
+      );
+
+    IF v_products + v_media + v_departments + v_purchase_orders + v_employees + v_qr_records > 0 THEN
         RAISE EXCEPTION
-            'AMAL tenant-integrity precheck failed: products=%, product_media=%, departments=%, purchase_orders=%',
-            v_products, v_media, v_departments, v_purchase_orders
+            'AMAL tenant-integrity precheck failed: products=%, product_media=%, departments=%, purchase_orders=%, employees=%, qr_records=%',
+            v_products, v_media, v_departments, v_purchase_orders, v_employees, v_qr_records
             USING HINT = 'Run a reviewed read-only inconsistency report, back up the database, and approve any row-level repair separately before retrying this migration.';
     END IF;
 END
