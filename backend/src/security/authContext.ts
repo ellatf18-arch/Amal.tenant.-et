@@ -11,7 +11,8 @@ export type MemberRole =
 
 /**
  * Verified server-side identity derived exclusively from a validated token and database lookup.
- * Client-supplied headers/body fields like `userId`, `role`, or `businessId` are NEVER trusted.
+ * Client-supplied identity and role fields are NEVER trusted. A business ID may be supplied
+ * only as a workspace selector; the resolver must independently verify active membership.
  */
 export interface AuthenticatedPrincipal {
   userId: string;
@@ -42,12 +43,27 @@ declare module 'fastify' {
   }
 }
 
+const BUSINESS_ID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Extracts a requested workspace identifier. This header is an untrusted selector,
+ * never proof of access; PostgresTenantMembershipResolver verifies it against ACTIVE membership.
+ */
+function requestedBusinessIdFromRequest(request: FastifyRequest): string | undefined {
+  const header = request.headers['x-amal-business-id'];
+  if (header === undefined) return undefined;
+  if (typeof header !== 'string' || !BUSINESS_ID_REGEX.test(header.trim())) {
+    throw new ForbiddenError('Invalid business workspace selection');
+  }
+  return header.trim();
+}
+
 export function extractBearerToken(request: FastifyRequest): string {
   const header = request.headers.authorization;
   if (!header || typeof header !== 'string') {
     throw new AuthenticationError('Missing Authorization Bearer header');
   }
-  const [scheme, token, ...rest] = header.trim().split(/\s+/);
+  const [scheme, token, ...rest] = header.trim().split(/\\s+/);
   if (scheme?.toLowerCase() !== 'bearer' || !token || rest.length > 0) {
     throw new AuthenticationError('Malformed Authorization Bearer header');
   }
@@ -55,8 +71,7 @@ export function extractBearerToken(request: FastifyRequest): string {
 }
 
 /**
- * Default-deny Phase 4.1 authentication hook interface.
- * Rejects unauthenticated callers with 401 and refuses fake authentication until Phase 4.2 verifier is bound.
+ * Default-deny authentication hook. It refuses fake authentication until a verifier is bound.
  */
 export function buildRequireAuthenticatedHook(verifier?: AuthTokenVerifier) {
   return async function requireAuthenticated(request: FastifyRequest): Promise<void> {
@@ -69,8 +84,9 @@ export function buildRequireAuthenticatedHook(verifier?: AuthTokenVerifier) {
 }
 
 /**
- * Default-deny Phase 4.1 tenant authorization hook interface.
- * Ensures Phase 4.2+ routes resolve tenant membership from DB rather than trusting request payloads.
+ * Resolves a workspace from the authenticated principal. The optional X-AMAL-BUSINESS-ID
+ * header selects a workspace, but the resolver must verify that the principal is an ACTIVE
+ * member of that business before assigning request.tenant.
  */
 export function buildRequireTenantRoleHook(
   allowedRoles: ReadonlySet<MemberRole>,
@@ -84,7 +100,8 @@ export function buildRequireTenantRoleHook(
     if (!resolver) {
       throw new NotImplementedError('Tenant membership resolver will be activated in Phase 4.2');
     }
-    const tenant = await resolver.resolveActiveMembership(principal);
+    const requestedBusinessId = requestedBusinessIdFromRequest(request);
+    const tenant = await resolver.resolveActiveMembership(principal, requestedBusinessId);
     if (!tenant || !allowedRoles.has(tenant.role)) {
       throw new ForbiddenError('Insufficient tenant role permissions');
     }
