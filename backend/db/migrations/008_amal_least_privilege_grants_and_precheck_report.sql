@@ -128,6 +128,26 @@ BEGIN
         SELECT 1 FROM public.suppliers s
         WHERE s.business_id = po.business_id AND s.id = po.supplier_id
     );
+
+    RETURN QUERY
+    SELECT 'employees'::TEXT, e.id, e.business_id,
+           'Employee references non-existent or cross-tenant branch_id'::TEXT
+    FROM public.employees e
+    WHERE e.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = e.business_id AND b.id = e.branch_id
+      );
+
+    RETURN QUERY
+    SELECT 'qr_records'::TEXT, qr.id, qr.business_id,
+           'QR record references non-existent or cross-tenant branch_id'::TEXT
+    FROM public.qr_records qr
+    WHERE qr.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = qr.business_id AND b.id = qr.branch_id
+      );
 END;
 $$ LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public;
