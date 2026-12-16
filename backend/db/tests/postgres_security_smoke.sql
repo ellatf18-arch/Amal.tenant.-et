@@ -21,11 +21,6 @@ VALUES
    'tenant-b-smoke', 'Tenant B Business', 'Jimma', '+251900000002');
 
 INSERT INTO public.memberships (user_id, business_id, role_id, status)
-SELECT '10000000-0000-4000-8000-000000000001',
-       '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
-FROM public.roles WHERE code = 'OWNER';
-
-INSERT INTO public.memberships (user_id, business_id, role_id, status)
 SELECT '10000000-0000-4000-8000-000000000002',
        '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
 FROM public.roles WHERE code = 'OWNER';
@@ -86,8 +81,14 @@ BEGIN
   );
 
   IF v_visible_businesses <> 1 THEN
-    RAISE EXCEPTION 'Tenant A must see exactly its own business; saw %', v_visible_businesses;
+    RAISE EXCEPTION 'Tenant A must see exactly its own business before membership bootstrap; saw %', v_visible_businesses;
   END IF;
+
+  -- The owner can create the first membership without an existing membership.
+  INSERT INTO public.memberships (user_id, business_id, role_id, status)
+  SELECT '10000000-0000-4000-8000-000000000001',
+         '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
+  FROM public.roles WHERE code = 'OWNER';
 
   UPDATE public.businesses
   SET name = 'CROSS_TENANT_WRITE_SHOULD_FAIL'
