@@ -215,3 +215,19 @@ CREATE POLICY users_self_insert ON public.users
         AND is_platform_admin = FALSE
         AND deleted_at IS NULL
     );
+
+
+-- =========================================================================
+-- 5. AUDIT LOG INSERTS MUST MATCH THE VERIFIED ACTOR/TENANT CONTEXT
+-- =========================================================================
+DROP POLICY IF EXISTS audit_logs_append_only ON public.audit_logs;
+CREATE POLICY audit_logs_append_only ON public.audit_logs
+    FOR INSERT WITH CHECK (
+        actor_user_id = public.amal_current_user_id()
+        AND (
+            business_id IS NULL
+            OR public.amal_is_active_member(business_id)
+            OR public.amal_has_active_support_grant(business_id)
+            OR public.amal_is_platform_admin()
+        )
+    );
