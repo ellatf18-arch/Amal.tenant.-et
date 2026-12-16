@@ -315,3 +315,54 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
     /platform-admin status does not match/i,
   );
 });
+
+
+test('withTenantTransaction refuses superuser and BYPASSRLS database connections before tenant lookups', async () => {
+  const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+  const executed: string[] = [];
+  const unsafeRole = { ...safeDbRole, session_role_bypasses_rls: true };
+  const mockPool: PgPoolLike = {
+    async query() {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult;
+    },
+    async connect() {
+      return {
+        async query(text: string) {
+          executed.push(text);
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [unsafeRole], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+        release() {},
+      } as never;
+    },
+    async end() {},
+  };
+
+  const db = new PostgresDatabasePool(
+    { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
+    silentLogger,
+    mockPool,
+  );
+
+  await assert.rejects(
+    () =>
+      db.withTenantTransaction(
+        {
+          userId: '11111111-1111-4111-8111-111111111111',
+          email: 'owner@amal.et',
+          isPlatformAdmin: false,
+          sessionId: 'sess_unsafe_role',
+        },
+        async () => {},
+      ),
+    ServiceUnavailableError,
+  );
+
+  assert.equal(executed[0], 'BEGIN');
+  assert.ok(executed[1]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executed[2], 'ROLLBACK');
+  assert.equal(executed.some((sql) => sql.includes('set_config')), false);
+  assert.equal(executed.some((sql) => sql.includes('FROM public.users')), false);
+});
