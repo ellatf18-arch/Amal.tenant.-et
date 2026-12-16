@@ -946,6 +946,238 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     },
   );
 
+  // Tenant menu product management. Every query is constrained by verified business context.
+  app.get(
+    '/api/v1/businesses/me/products',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `SELECT
+             p.id, p.category_id, c.name_en AS category_name_en,
+             p.name_en, p.name_am, p.name_om,
+             p.description_en, p.description_am, p.description_om,
+             p.ingredients_text, p.variants_text,
+             p.price_etb_cents::TEXT AS price_etb_cents,
+             p.dietary_tag, p.is_available, p.sort_order,
+             media.cdn_url AS primary_image_url,
+             p.created_at, p.updated_at
+           FROM public.products p
+           JOIN public.product_categories c
+             ON c.id = p.category_id AND c.business_id = p.business_id
+           LEFT JOIN LATERAL (
+             SELECT pm.cdn_url
+             FROM public.product_media pm
+             WHERE pm.business_id = p.business_id
+               AND pm.product_id = p.id
+               AND pm.is_primary = TRUE
+             ORDER BY pm.created_at DESC
+             LIMIT 1
+           ) media ON TRUE
+           WHERE p.business_id = $1 AND p.deleted_at IS NULL
+           ORDER BY p.sort_order ASC, p.name_en ASC
+           LIMIT 500`,
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      return { success: true, products: result.rows };
+    },
+  );
+
+  app.post(
+    '/api/v1/businesses/me/products',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request, reply) => {
+      const body = parseWithSchema(createProductBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const category = await client.query(
+            `SELECT id FROM public.product_categories
+             WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`,
+            [body.categoryId, tenant.businessId],
+          );
+          if (category.rowCount !== 1) {
+            throw new BadRequestError('Selected category does not belong to this business');
+          }
+
+          return client.query(
+            `INSERT INTO public.products
+               (business_id, category_id, name_en, name_am, name_om,
+                description_en, description_am, description_om,
+                ingredients_text, variants_text, price_etb_cents,
+                dietary_tag, is_available, sort_order)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             RETURNING id, category_id, name_en, name_am, name_om,
+                       description_en, description_am, description_om,
+                       ingredients_text, variants_text, price_etb_cents::TEXT AS price_etb_cents,
+                       dietary_tag, is_available, sort_order`,
+            [
+              tenant.businessId,
+              body.categoryId,
+              body.nameEn,
+              body.nameAm ?? '',
+              body.nameOm ?? '',
+              body.descriptionEn ?? '',
+              body.descriptionAm ?? '',
+              body.descriptionOm ?? '',
+              body.ingredientsText ?? '',
+              body.variantsText ?? null,
+              body.priceEtbCents,
+              body.dietaryTag ?? 'NONE',
+              body.isAvailable ?? true,
+              body.sortOrder ?? 0,
+            ],
+          );
+        },
+        tenant.businessId,
+      );
+      const product = result.rows[0];
+      if (!product) throw new ServiceUnavailableError('Product creation did not return a database record');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_CREATED',
+        target: String(product.id),
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return reply.code(201).send({ success: true, product });
+    },
+  );
+
+  app.patch(
+    '/api/v1/businesses/me/products/:productId',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const { productId } = parseWithSchema(uuidParamSchema('productId'), request.params, 'params');
+      const body = parseWithSchema(updateProductBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          if (body.categoryId) {
+            const category = await client.query(
+              `SELECT id FROM public.product_categories
+               WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`,
+              [body.categoryId, tenant.businessId],
+            );
+            if (category.rowCount !== 1) {
+              throw new BadRequestError('Selected category does not belong to this business');
+            }
+          }
+
+          const mapping: Record<string, keyof typeof body> = {
+            category_id: 'categoryId',
+            name_en: 'nameEn',
+            name_am: 'nameAm',
+            name_om: 'nameOm',
+            description_en: 'descriptionEn',
+            description_am: 'descriptionAm',
+            description_om: 'descriptionOm',
+            ingredients_text: 'ingredientsText',
+            variants_text: 'variantsText',
+            price_etb_cents: 'priceEtbCents',
+            dietary_tag: 'dietaryTag',
+            is_available: 'isAvailable',
+            sort_order: 'sortOrder',
+          };
+          const updates: string[] = [];
+          const values: unknown[] = [];
+          for (const [column, key] of Object.entries(mapping)) {
+            if (body[key] !== undefined) {
+              updates.push(`${column} = ${values.length + 1}`);
+              values.push(body[key]);
+            }
+          }
+          updates.push('updated_at = now()');
+          values.push(productId, tenant.businessId);
+
+          return client.query(
+            `UPDATE public.products
+             SET ${updates.join(', ')}
+             WHERE id = ${values.length - 1}
+               AND business_id = ${values.length}
+               AND deleted_at IS NULL
+             RETURNING id, category_id, name_en, name_am, name_om,
+                       description_en, description_am, description_om,
+                       ingredients_text, variants_text, price_etb_cents::TEXT AS price_etb_cents,
+                       dietary_tag, is_available, sort_order`,
+            values,
+          );
+        },
+        tenant.businessId,
+      );
+      const product = result.rows[0];
+      if (!product) throw new NotFoundError('Menu product not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_UPDATED',
+        target: productId,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, product };
+    },
+  );
+
+  app.delete(
+    '/api/v1/businesses/me/products/:productId',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const { productId } = parseWithSchema(uuidParamSchema('productId'), request.params, 'params');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.products
+           SET deleted_at = now(), is_available = FALSE, updated_at = now()
+           WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
+           RETURNING id`,
+          [productId, tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      if (result.rowCount !== 1) throw new NotFoundError('Menu product not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_DELETED',
+        target: productId,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, deleted: true };
+    },
+  );
+
   app.post(
     '/api/v1/businesses/me/subscriptions/bank-submissions',
     { preHandler: [requireAuth, requireOwner] },
