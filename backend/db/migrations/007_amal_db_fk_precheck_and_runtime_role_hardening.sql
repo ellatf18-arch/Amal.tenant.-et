@@ -2,10 +2,11 @@
 -- Non-destructive FK precheck and runtime-role hardening.
 -- This migration MUST NOT delete or silently modify tenant business records.
 --
--- Inconsistent rows are reported by migration 008's
--- public.amal_detect_inconsistent_records() function. Resolve any reported
--- rows through a separately reviewed, backup-protected data repair before
--- applying composite foreign-key constraints in migration 006/this release.
+-- Migration 006 performs a fail-closed, read-only precheck before adding
+-- composite foreign keys. Migration 008 also defines a non-destructive
+-- inconsistency report for databases where its migration can be applied.
+-- Resolve reported rows only through separately reviewed, backup-protected
+-- repairs. This migration never deletes or silently modifies tenant records.
 
 -- =========================================================================
 -- 1. RUNTIME ROLE: ENFORCE NON-PRIVILEGED GROUP-ROLE ATTRIBUTES
