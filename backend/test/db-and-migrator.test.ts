@@ -147,6 +147,9 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     async connect() {
       return {
         async query(text: string, params?: unknown[]) {
+          if (text.startsWith('SELECT version, filename, checksum_sha256 FROM public.schema_migrations')) {
+            return { rows: [...ledger.values()], rowCount: ledger.size } as unknown as QueryResult;
+          }
           if (text.startsWith('INSERT INTO public.schema_migrations') && params) {
             ledger.set(String(params[0]), {
               version: String(params[0]),
