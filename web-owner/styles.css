@@ -110,6 +110,7 @@ form > .button { margin-top: 14px; }
   border-top: 1px solid var(--line); padding: 10px 0;
 }
 .item-copy { min-width: 0; overflow-wrap: anywhere; }
+.item-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .item-copy strong { display: block; }
 .item-copy small { display: block; color: var(--muted); }
 .item-list .button { min-height: 36px; padding: 0 12px; font-size: 12px; }
