@@ -102,6 +102,18 @@ BEGIN
   SELECT '10000000-0000-4000-8000-000000000003',
          '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
   FROM public.roles WHERE code = 'MENU_EDITOR';
+
+  -- Tenant A must not create a membership in Tenant B.
+  BEGIN
+    INSERT INTO public.memberships (user_id, business_id, role_id, status)
+    SELECT '10000000-0000-4000-8000-000000000003',
+           '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
+    FROM public.roles WHERE code = 'MENU_EDITOR';
+    RAISE EXCEPTION 'Tenant A created a membership in Tenant B';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
 END
 $$;
 
