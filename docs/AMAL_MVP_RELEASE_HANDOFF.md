@@ -95,3 +95,17 @@ A read-only check of `amal-clean-validation / migration-validation-3` confirmed 
 ## Latest CI confirmation
 
 GitHub Actions run `49921953734` (run #285, pull-request event for the latest handoff commit `904c0a62e482461bcc048882d8613dd298a33c2b`) completed successfully. The backend typecheck/tests, public menu and owner portal JavaScript checks, disposable PostgreSQL 16 migration run, and PostgreSQL tenant/security smoke tests all passed. The optional live Neon runtime test step completed successfully as a workflow step but did not execute its integration assertions because `AMAL_NEON_RUNTIME_DATABASE_URL` is still absent; this run does not establish live Node-to-Neon connectivity.
+
+## Deployment packaging added — CI verification pending
+
+The feature branch now includes a provider-neutral Docker deployment package under deploy/:
+
+- Production Node.js 22 API image with production-only dependencies and the compiled migration runner.
+- Caddy web image serving web-menu and web-owner, with routes for amal.et/owner/, amal.et/m/<slug>, and api.amal.et.
+- Docker Compose services for the API and HTTPS edge, plus a separately invoked one-shot migration service.
+- Production environment template containing placeholders only; deploy/.env.production is ignored by Git.
+- Deployment runbook covering DNS, TLS, secret separation, migration rehearsal, readiness checks and browser acceptance tests.
+
+The backend CI workflow now triggers when web-owner/ or deploy/ changes, validates the Compose model and Caddyfile, and builds both production container images. The first run containing these new steps must pass before container packaging is considered verified.
+
+This package does not select a hosting provider, create a server, configure DNS, connect a production database, or deploy the application. The old Neon schema lineage remains unsuitable as a cutover target. Production remains NO-GO until the live Neon runtime test, fresh-schema migration rehearsal, verified email delivery decision, deployed-domain E2E tests, and operational checks pass.
