@@ -1,0 +1,1 @@
+{"version":3,"file":"emailDelivery.js","sourceRoot":"","sources":["../../../src/security/emailDelivery.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,uBAAuB,EAAE,MAAM,uBAAuB,CAAC;AAahE;;;;GAIG;AACH,MAAM,OAAO,gCAAgC;IAC3C,YAAY;QACV,OAAO,KAAK,CAAC;IACf,CAAC;IAED,KAAK,CAAC,sBAAsB,CAAC,QAAmC;QAC9D,MAAM,IAAI,uBAAuB,CAC/B,+EAA+E,CAChF,CAAC;IACJ,CAAC;CACF"}

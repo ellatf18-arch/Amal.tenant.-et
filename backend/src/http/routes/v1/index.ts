@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
+import {
+  AuthenticationError,
+  BadRequestError,
+  ForbiddenError,
+  NotFoundError,
+  NotImplementedError,
+  ServiceUnavailableError,
+  ValidationError,
+} from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
 import type { AuditService } from '../../../security/audit.js';
 import {
@@ -9,7 +17,19 @@ import {
   type AuthTokenVerifier,
   type TenantMembershipResolver,
 } from '../../../security/authContext.js';
-import { hashPassword, verifyPassword, signJwt, verifyGoogleIdToken, PostgresAuthVerifier, PostgresTenantMembershipResolver } from '../../../security/authVerifier.js';
+import {
+  hashPassword,
+  verifyPassword,
+  signJwt,
+  verifyGoogleIdToken,
+  PostgresAuthVerifier,
+  PostgresTenantMembershipResolver,
+  type GoogleOAuth2ClientFactory,
+} from '../../../security/authVerifier.js';
+import {
+  UnconfiguredEmailDeliveryService,
+  type EmailDeliveryService,
+} from '../../../security/emailDelivery.js';
 import {
   bankSubmissionBodySchema,
   googleAuthBodySchema,
@@ -27,24 +47,36 @@ import {
 export interface V1RouteDependencies {
   audit: AuditService;
   db: DatabasePool;
-  jwtSecret: string;
+  jwtSecret: string | null;
   jwtIssuer?: string;
   jwtAudience?: string;
   jwtTtlSeconds?: number;
-  googleClientId?: string;
+  googleClientId?: string | null;
   authVerifier?: AuthTokenVerifier;
   tenantResolver?: TenantMembershipResolver;
+  emailDeliveryService?: EmailDeliveryService;
+  googleClientFactory?: GoogleOAuth2ClientFactory;
 }
+
+// Constant-time dummy scrypt hash used when an email is not found during login
+// to prevent timing-based account enumeration.
+const DUMMY_PASSWORD_HASH =
+  '00000000000000000000000000000000:' + '0'.repeat(128);
 
 export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies): void {
   const jwtSecret = deps.jwtSecret;
-  if (!jwtSecret || jwtSecret.length < 32) {
-    throw new Error('A secure JWT secret of at least 32 characters is required for backend operation');
-  }
   const jwtIssuer = deps.jwtIssuer ?? 'https://api.amal.et';
   const jwtAudience = deps.jwtAudience ?? 'amal-platform';
   const jwtTtlSeconds = deps.jwtTtlSeconds ?? 900;
-  const googleClientId = deps.googleClientId ?? process.env.GOOGLE_CLIENT_ID;
+  const googleClientId = deps.googleClientId ?? null;
+  const emailDelivery = deps.emailDeliveryService ?? new UnconfiguredEmailDeliveryService();
+
+  const requireConfiguredJwtSecret = (): string => {
+    if (!jwtSecret || jwtSecret.length < 32) {
+      throw new ServiceUnavailableError('Authentication service is not configured: missing JWT_ACCESS_SECRET');
+    }
+    return jwtSecret;
+  };
 
   const verifier = deps.authVerifier ?? new PostgresAuthVerifier(deps.db, jwtSecret, jwtIssuer, jwtAudience);
   const resolver = deps.tenantResolver ?? new PostgresTenantMembershipResolver(deps.db);
@@ -231,56 +263,64 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     };
   });
 
-  // Auth Contract Routes (Zod-validated, rate-limited, secure hashing & JWT session issuance)
+  // Auth Contract Routes (Zod-validated, rate-limited, transactional session issuance)
   app.post('/api/v1/auth/register', async (request) => {
     const body = parseWithSchema(registerBodySchema, request.body, 'body');
-
-    // Check if email already exists
-    const existing = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1',
-      [body.email.toLowerCase().trim()],
-    );
-    if (existing.rowCount && existing.rowCount > 0) {
-      throw new BadRequestError('Email address is already registered');
-    }
-
+    const secret = requireConfiguredJwtSecret();
+    const normalizedEmail = body.email.toLowerCase().trim();
     const passwordHash = await hashPassword(body.password);
-    const userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      `INSERT INTO public.users (email, password_hash, full_name, auth_provider)
-       VALUES ($1, $2, $3, 'EMAIL')
-       RETURNING id, email, full_name, is_platform_admin`,
-      [body.email.toLowerCase().trim(), passwordHash, body.fullName.trim()],
-    );
 
-    const user = userRes.rows[0];
-    if (!user) {
-      throw new BadRequestError('Failed to create user account');
-    }
+    const { user, accessToken } = await deps.db.withTransaction(async (client) => {
+      const existing = await client.query<{ id: string }>(
+        'SELECT id FROM public.users WHERE email = $1',
+        [normalizedEmail],
+      );
+      if (existing.rowCount && existing.rowCount > 0) {
+        throw new BadRequestError('Email address is already registered');
+      }
 
-    // Create session in auth_sessions with token hash
-    const sessionId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        is_platform_admin: boolean;
+      }>(
+        `INSERT INTO public.users (email, password_hash, full_name, auth_provider)
+         VALUES ($1, $2, $3, 'EMAIL')
+         RETURNING id, email, full_name, is_platform_admin`,
+        [normalizedEmail, passwordHash, body.fullName.trim()],
+      );
 
-    const accessToken = signJwt(
-      {
-        sub: user.id,
-        email: user.email,
-        isPlatformAdmin: user.is_platform_admin,
-        sessionId,
-      },
-      jwtSecret,
-      jwtIssuer,
-      jwtAudience,
-      jwtTtlSeconds,
-    );
+      const createdUser = userRes.rows[0];
+      if (!createdUser) {
+        throw new BadRequestError('Failed to create user account');
+      }
 
-    const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
+      const sessionId = crypto.randomUUID();
+      const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
+      const token = signJwt(
+        {
+          sub: createdUser.id,
+          email: createdUser.email,
+          isPlatformAdmin: createdUser.is_platform_admin,
+          sessionId,
+        },
+        secret,
+        jwtIssuer,
+        jwtAudience,
+        jwtTtlSeconds,
+      );
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
-    );
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+      await client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, createdUser.id, tokenHash, expiresAt, request.ip],
+      );
+
+      return { user: createdUser, accessToken: token };
+    });
 
     await deps.audit.record({
       actorUserId: user.id,
@@ -306,6 +346,8 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
   app.post('/api/v1/auth/login', async (request) => {
     const body = parseWithSchema(loginBodySchema, request.body, 'body');
+    const secret = requireConfiguredJwtSecret();
+    const normalizedEmail = body.email.toLowerCase().trim();
 
     const userRes = await deps.db.query<{
       id: string;
@@ -318,29 +360,29 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       `SELECT id, email, password_hash, full_name, is_platform_admin, deleted_at
        FROM public.users
        WHERE email = $1 AND deleted_at IS NULL`,
-      [body.email.toLowerCase().trim()],
+      [normalizedEmail],
     );
 
     const user = userRes.rows[0];
-    const passwordValid = user && user.password_hash ? await verifyPassword(body.password, user.password_hash) : false;
+    const hashToVerify = user?.password_hash ?? DUMMY_PASSWORD_HASH;
+    const passwordMatches = await verifyPassword(body.password, hashToVerify);
+    const passwordValid = Boolean(user && user.password_hash && passwordMatches);
 
     if (!user || !passwordValid) {
       await deps.audit.record({
         actorUserId: null,
-        actorEmail: body.email,
+        actorEmail: normalizedEmail,
         businessId: null,
         action: 'AUTH_LOGIN_FAILED',
         target: 'password_login',
         sourceIp: request.ip,
         requestId: String(request.id),
       });
-      // Generic error message to prevent account enumeration
       throw new AuthenticationError('Invalid email or password');
     }
 
     const sessionId = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
-
     const accessToken = signJwt(
       {
         sub: user.id,
@@ -348,19 +390,20 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         isPlatformAdmin: user.is_platform_admin,
         sessionId,
       },
-      jwtSecret,
+      secret,
       jwtIssuer,
       jwtAudience,
       jwtTtlSeconds,
     );
-
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
-    );
+    await deps.db.withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, user.id, tokenHash, expiresAt, request.ip],
+      );
+    });
 
     await deps.audit.record({
       actorUserId: user.id,
@@ -386,49 +429,86 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
   app.post('/api/v1/auth/google', async (request) => {
     const body = parseWithSchema(googleAuthBodySchema, request.body, 'body');
-    const googleProfile = await verifyGoogleIdToken(body.idToken, googleClientId);
-
-    let userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      'SELECT id, email, full_name, is_platform_admin FROM public.users WHERE email = $1 AND deleted_at IS NULL',
-      [googleProfile.email.toLowerCase().trim()],
+    const secret = requireConfiguredJwtSecret();
+    const googleProfile = await verifyGoogleIdToken(
+      body.idToken,
+      googleClientId,
+      deps.googleClientFactory ? { clientFactory: deps.googleClientFactory } : undefined,
     );
+    const normalizedEmail = googleProfile.email.toLowerCase().trim();
 
-    let user = userRes.rows[0];
-    if (!user) {
-      const insertRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-        `INSERT INTO public.users (email, auth_provider, google_sub, full_name, email_verified_at)
-         VALUES ($1, 'GOOGLE', $2, $3, now())
-         RETURNING id, email, full_name, is_platform_admin`,
-        [googleProfile.email.toLowerCase().trim(), googleProfile.sub, googleProfile.name],
+    const { user, accessToken } = await deps.db.withTransaction(async (client) => {
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        is_platform_admin: boolean;
+        google_sub: string | null;
+      }>(
+        `SELECT id, email, full_name, is_platform_admin, google_sub
+         FROM public.users
+         WHERE (google_sub = $1 OR email = $2) AND deleted_at IS NULL
+         LIMIT 1`,
+        [googleProfile.sub, normalizedEmail],
       );
-      user = insertRes.rows[0];
-    }
 
-    if (!user) {
-      throw new BadRequestError('Failed to authenticate Google user');
-    }
+      let authenticatedUser = userRes.rows[0];
+      if (authenticatedUser) {
+        if (authenticatedUser.google_sub && authenticatedUser.google_sub !== googleProfile.sub) {
+          throw new AuthenticationError('Google identity subject mismatch for this account');
+        }
+        if (!authenticatedUser.google_sub) {
+          await client.query(
+            `UPDATE public.users
+             SET google_sub = $1, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+             WHERE id = $2`,
+            [googleProfile.sub, authenticatedUser.id],
+          );
+        }
+      } else {
+        const insertRes = await client.query<{
+          id: string;
+          email: string;
+          full_name: string;
+          is_platform_admin: boolean;
+          google_sub: string | null;
+        }>(
+          `INSERT INTO public.users (email, auth_provider, google_sub, full_name, email_verified_at)
+           VALUES ($1, 'GOOGLE', $2, $3, now())
+           RETURNING id, email, full_name, is_platform_admin, google_sub`,
+          [normalizedEmail, googleProfile.sub, googleProfile.name],
+        );
+        authenticatedUser = insertRes.rows[0];
+      }
 
-    const sessionId = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
-    const accessToken = signJwt(
-      {
-        sub: user.id,
-        email: user.email,
-        isPlatformAdmin: user.is_platform_admin,
-        sessionId,
-      },
-      jwtSecret,
-      jwtIssuer,
-      jwtAudience,
-      jwtTtlSeconds,
-    );
-    const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
+      if (!authenticatedUser) {
+        throw new BadRequestError('Failed to authenticate Google user');
+      }
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
-    );
+      const sessionId = crypto.randomUUID();
+      const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
+      const token = signJwt(
+        {
+          sub: authenticatedUser.id,
+          email: authenticatedUser.email,
+          isPlatformAdmin: authenticatedUser.is_platform_admin,
+          sessionId,
+        },
+        secret,
+        jwtIssuer,
+        jwtAudience,
+        jwtTtlSeconds,
+      );
+      const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+
+      await client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, authenticatedUser.id, tokenHash, expiresAt, request.ip],
+      );
+
+      return { user: authenticatedUser, accessToken: token };
+    });
 
     await deps.audit.record({
       actorUserId: user.id,
@@ -452,29 +532,47 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     };
   });
 
+  // Password reset request: fails closed without exposing account existence or tokens when email delivery is unconfigured
   app.post('/api/v1/auth/password-reset/request', async (request) => {
     const body = parseWithSchema(passwordResetRequestBodySchema, request.body, 'body');
-    const email = body.email.toLowerCase().trim();
 
-    const userRes = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1 AND deleted_at IS NULL',
+    if (!emailDelivery.isConfigured()) {
+      throw new ServiceUnavailableError(
+        'Password reset email delivery is unavailable because no email provider is configured',
+      );
+    }
+
+    const email = body.email.toLowerCase().trim();
+    const userRes = await deps.db.query<{ id: string; email: string }>(
+      'SELECT id, email FROM public.users WHERE email = $1 AND deleted_at IS NULL',
       [email],
     );
 
-    if (userRes.rowCount && userRes.rowCount > 0 && userRes.rows[0]) {
-      const userId = userRes.rows[0].id;
+    const user = userRes.rows[0];
+    if (userRes.rowCount && userRes.rowCount > 0 && user) {
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
       const expiresAt = new Date(Date.now() + 3600 * 1000);
 
-      await deps.db.query(
-        `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-        [userId, tokenHash, expiresAt],
-      );
+      await deps.db.withTransaction(async (client) => {
+        await client.query(
+          'UPDATE public.password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL',
+          [user.id],
+        );
+        await client.query(
+          `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
+          [user.id, tokenHash, expiresAt],
+        );
+        await emailDelivery.sendPasswordResetEmail({
+          toEmail: user.email,
+          resetToken: rawToken,
+          expiresAt,
+        });
+      });
 
       await deps.audit.record({
-        actorUserId: userId,
-        actorEmail: email,
+        actorUserId: user.id,
+        actorEmail: user.email,
         businessId: null,
         action: 'PASSWORD_RESET_REQUESTED',
         target: 'password_reset',
@@ -489,41 +587,49 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     };
   });
 
+  // Password reset confirmation: atomic single-use claim + transactional password update + full session revocation
   app.post('/api/v1/auth/password-reset/confirm', async (request) => {
     const body = parseWithSchema(passwordResetConfirmBodySchema, request.body, 'body');
     const tokenHash = crypto.createHash('sha256').update(body.token).digest('hex');
-
-    const tokenRes = await deps.db.query<{ id: string; user_id: string }>(
-      `SELECT id, user_id FROM public.password_reset_tokens
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`,
-      [tokenHash],
-    );
-
-    if (tokenRes.rowCount === 0 || !tokenRes.rows[0]) {
-      throw new BadRequestError('Invalid or expired password reset token');
-    }
-
-    const resetRecord = tokenRes.rows[0];
     const newPasswordHash = await hashPassword(body.newPassword);
 
-    await deps.db.query(
-      'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2',
-      [newPasswordHash, resetRecord.user_id],
-    );
+    const { userId, email } = await deps.db.withTransaction(async (client) => {
+      const claimedRes = await client.query<{ id: string; user_id: string }>(
+        `UPDATE public.password_reset_tokens
+         SET used_at = now()
+         WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+         RETURNING id, user_id`,
+        [tokenHash],
+      );
 
-    await deps.db.query(
-      'UPDATE public.password_reset_tokens SET used_at = now() WHERE id = $1',
-      [resetRecord.id],
-    );
+      if (claimedRes.rowCount === 0 || !claimedRes.rows[0]) {
+        throw new BadRequestError('Invalid or expired password reset token');
+      }
 
-    await deps.db.query(
-      'UPDATE public.auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-      [resetRecord.user_id],
-    );
+      const resetRecord = claimedRes.rows[0];
+      const userUpdateRes = await client.query<{ id: string; email: string }>(
+        'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL RETURNING id, email',
+        [newPasswordHash, resetRecord.user_id],
+      );
+
+      if (userUpdateRes.rowCount === 0 || !userUpdateRes.rows[0]) {
+        throw new BadRequestError('Invalid or expired password reset token');
+      }
+
+      await client.query(
+        'UPDATE public.auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+        [resetRecord.user_id],
+      );
+
+      return {
+        userId: userUpdateRes.rows[0].id,
+        email: userUpdateRes.rows[0].email,
+      };
+    });
 
     await deps.audit.record({
-      actorUserId: resetRecord.user_id,
-      actorEmail: 'system-reset@amal.et',
+      actorUserId: userId,
+      actorEmail: email,
       businessId: null,
       action: 'PASSWORD_RESET_COMPLETED',
       target: 'password_reset',
@@ -541,8 +647,8 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const principal = request.principal;
     if (principal && principal.sessionId) {
       await deps.db.query(
-        'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1',
-        [principal.sessionId],
+        'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL',
+        [principal.sessionId, principal.userId],
       );
       await deps.audit.record({
         actorUserId: principal.userId,

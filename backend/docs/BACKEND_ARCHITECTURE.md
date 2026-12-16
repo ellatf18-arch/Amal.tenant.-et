@@ -49,10 +49,11 @@
 | `RATE_LIMIT_MAX` | `120` | General API max requests per window per IP |
 | `RATE_LIMIT_AUTH_MAX` | `15` | Stricter `/api/v1/auth/*` max requests per window per IP |
 | `BODY_LIMIT_BYTES` | `1048576` | Max HTTP request payload (1 MiB) |
-| `JWT_ISSUER` | `https://api.amal.et` | Expected JWT `iss` claim (Phase 4.2+) |
-| `JWT_AUDIENCE` | `amal-platform` | Expected JWT `aud` claim (Phase 4.2+) |
-| `JWT_ACCESS_SECRET` | `""` | Signing key when configured (`>= 32` chars; never commit) |
+| `JWT_ISSUER` | `https://api.amal.et` | Expected JWT `iss` claim |
+| `JWT_AUDIENCE` | `amal-platform` | Expected JWT `aud` claim |
+| `JWT_ACCESS_SECRET` | `""` | Signing key (`>= 32` chars; strictly required in production; fail-closed if missing) |
 | `JWT_TTL_SECONDS` | `900` | Access token lifetime in seconds (`60..86400`) |
+| `GOOGLE_CLIENT_ID` | `""` | Google OAuth2 Client ID (`aud` check for Google ID token verification; fail-closed if unconfigured) |
 
 ## 5. Database Migration Strategy
 
@@ -69,10 +70,15 @@ Existing migrations `001_initial_amal_schema.sql`, `002_rls_policies.sql`, and `
   - Verifies SHA-256 checksums of already-applied migrations and fails immediately if modified (never runs destructive schema resets).
   - Skips `003_seed_dev.sql` by default and blocks `--include-dev-seed` whenever `NODE_ENV=production`.
 
-## 6. Security Architecture (Phase 4.1 Baseline)
+## 6. Security Architecture & Remaining Blockers (Phase 4.3 Remediation)
 
-- **Fail-Closed Auth & Tenant Interfaces (`src/security/authContext.ts`):** Protected `/api/v1/businesses/me/*` and `/api/v1/admin/*` routes verify Bearer token structure and reject missing/unauthenticated calls with `401` (or `501` until Phase 4.2 DB verification is active). Client-supplied `userId`, `role`, `businessId`, or `organizationId` fields/headers are never accepted as authorization truth.
+- **JWT & Session Verification (`src/security/authVerifier.ts`):**
+  - Strictly enforces `alg === "HS256"`, `typ === "JWT"`, configured `iss`/`aud`/`ttl`, non-empty `sub`/`sessionId`/`email`, boolean `isPlatformAdmin`, and `iat <= now < exp` relationships.
+  - No fallback dev JWT secret exists; missing `JWT_ACCESS_SECRET` fails closed (`503` on auth operations, startup failure in `production`).
+  - `PostgresAuthVerifier` requires a non-empty 64-character SHA-256 `token_hash` in `public.auth_sessions` matching the presented Bearer token via constant-time comparison, alongside active `revoked_at IS NULL` and `expires_at > now()`.
+- **Google Identity Verification:** Uses `google-auth-library` (`OAuth2Client.verifyIdToken`) with cryptographic RSA signature verification against Google certificates, issuer/audience/expiry checks, `email_verified === true`, and key-rotation refresh. Fails closed (`503`) if `GOOGLE_CLIENT_ID` is unconfigured.
 - **Transport & Header Hardening:** `nosniff`, `Referrer-Policy: no-referrer`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Permissions-Policy`, `Cross-Origin-Resource-Policy: same-site`, `Cache-Control: no-store` on auth/admin/tenant endpoints, and HSTS in production.
 - **CORS Allowlist:** Echoes only exact configured origins; rejects unauthorized preflight `OPTIONS` with `403`.
-- **Rate Limiting:** Pluggable `RateLimitStore` emitting `X-RateLimit-*` and `Retry-After` (`429`) with stricter limits on `/api/v1/auth/*`.
-- **Audit Logging & Request IDs:** Every request carries a validated or UUID `X-Request-Id`, and `FoundationAuditService` logs sanitized audit records (and writes parameterized rows to `audit_logs` once a database is connected).
+- **Rate Limiting Limitation (OPEN BLOCKER):** `InMemoryRateLimitStore` is **process-local** and does not coordinate across multiple horizontally scaled backend instances. A shared distributed store (e.g., Redis) implementing `RateLimitStore` is required before multi-instance production scaling.
+- **Password Reset Email Delivery (OPEN BLOCKER):** No transactional email provider (SMTP/Resend/SES) is provisioned. `POST /api/v1/auth/password-reset/request` fails closed with `503 SERVICE_UNAVAILABLE` without querying user records or leaking reset tokens until an `EmailDeliveryService` provider is configured.
+- **Audit Logging & Request IDs:** Every request carries a validated or UUID `X-Request-Id`, and `FoundationAuditService` logs sanitized audit records without credentials or tokens.

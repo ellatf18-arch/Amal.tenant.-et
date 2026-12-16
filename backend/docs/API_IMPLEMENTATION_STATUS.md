@@ -20,20 +20,22 @@ In Phase 4.1, these routes validate request parameters, queries, headers, and st
 
 ---
 
-## 2. Phase 4.1 Route Implementation Status
+## 2. Route Implementation Status (Phase 4.3 Remediation)
 
-| Method & Path | Status (Phase 4.1) | Auth & Validation |
+| Method & Path | Status | Auth, Validation & Blockers |
 | --- | --- | --- |
 | `GET /health`, `GET /api/v1/health` | **Implemented** | Public health + redacted DB connectivity status |
 | `GET /health/live` | **Implemented** | Public process liveness probe |
 | `GET /health/ready` | **Implemented** | Returns `503` if required DB missing or configured DB unreachable |
 | `GET /api/v1` | **Implemented** | Version & MVP readiness metadata |
-| `GET /api/v1/public/m/:slug` | Contract stub (`501`) | Validates `:slug` (`^[a-z0-9-]+$`) and `?lang=`/`?low_data=` |
-| `POST /api/v1/auth/register` | Contract stub (`501`) | Strict Zod body, auth rate limit, audit log |
-| `POST /api/v1/auth/login` | Contract stub (`501`) | Strict Zod body, auth rate limit, audit log |
-| `POST /api/v1/auth/password-reset/request` | Contract stub (`501`) | Strict Zod body, auth rate limit |
-| `POST /api/v1/auth/logout` | Contract stub (`401`/`501`) | Fail-closed Bearer token check |
-| `PATCH /api/v1/businesses/me/profile` | Contract stub (`401`/`501`) | Fail-closed Bearer token + strict profile schema |
+| `GET /api/v1/public/m/:slug` | **Implemented (DB-backed)** | Validates `:slug` (`^[a-z0-9-]+$`) and `?lang=EN\|AM\|OM` |
+| `POST /api/v1/auth/register` | **Implemented (DB-backed)** | Transactional scrypt hash + SHA-256 session hash + JWT; fail-closed if `JWT_ACCESS_SECRET` missing |
+| `POST /api/v1/auth/login` | **Implemented (DB-backed)** | Constant-time scrypt verify + SHA-256 session hash + JWT; fail-closed if `JWT_ACCESS_SECRET` missing |
+| `POST /api/v1/auth/google` | **Implemented (Cryptographic)** | `google-auth-library` RSA signature verification + `email_verified === true`; fails closed (`503`) if `GOOGLE_CLIENT_ID` unconfigured |
+| `POST /api/v1/auth/password-reset/request` | **BLOCKED (Email delivery unconfigured)** | Fails closed (`503`) without probing users or leaking tokens until an `EmailDeliveryService` provider is provisioned |
+| `POST /api/v1/auth/password-reset/confirm` | **Implemented (DB-backed)** | Atomic single-use claim (`used_at IS NULL`), password update, and full `auth_sessions` revocation |
+| `POST /api/v1/auth/logout` | **Implemented (DB-backed)** | Fail-closed Bearer token + SHA-256 `token_hash` check + session revocation |
+| `PATCH /api/v1/businesses/me/profile` | **Implemented (DB-backed)** | Fail-closed Bearer token + tenant role (`OWNER`/`MANAGER`/`ORG_ADMIN`) + strict Zod schema |
 | `POST /api/v1/businesses/me/subscriptions/bank-submissions` | Contract stub (`401`/`422`/`501`) | Fail-closed Bearer token + `Idempotency-Key` + strict body |
 | `GET /api/v1/businesses/me/qr` | Contract stub (`401`/`501`) | Fail-closed Bearer token |
 | `GET /api/v1/admin/tenants` | Contract stub (`401`/`501`) | Fail-closed Bearer token |

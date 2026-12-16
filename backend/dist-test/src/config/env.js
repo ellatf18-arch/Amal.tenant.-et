@@ -39,6 +39,7 @@ const rawEnvSchema = z.object({
     JWT_AUDIENCE: z.string().trim().min(1).default('amal-platform'),
     JWT_ACCESS_SECRET: z.string().optional().default(''),
     JWT_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+    GOOGLE_CLIENT_ID: z.string().trim().optional().default(''),
 });
 export class ConfigValidationError extends Error {
     issues;
@@ -198,8 +199,10 @@ export function loadConfig(envSource = process.env) {
         auth: Object.freeze({
             jwtIssuer: data.JWT_ISSUER,
             jwtAudience: data.JWT_AUDIENCE,
+            jwtAccessSecret: data.JWT_ACCESS_SECRET.length >= 32 ? data.JWT_ACCESS_SECRET : null,
             jwtAccessSecretConfigured: data.JWT_ACCESS_SECRET.length >= 32,
             jwtTtlSeconds: data.JWT_TTL_SECONDS,
+            googleClientId: data.GOOGLE_CLIENT_ID.length > 0 ? data.GOOGLE_CLIENT_ID : null,
         }),
     });
 }

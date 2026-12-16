@@ -7,7 +7,9 @@ import { registerV1Routes } from './http/routes/v1/index.js';
 import { createStructuredLogger, FASTIFY_REDACT_PATHS, type StructuredLogger } from './logging/logger.js';
 import { FoundationAuditService, type AuditService } from './security/audit.js';
 import type { AuthTokenVerifier, TenantMembershipResolver } from './security/authContext.js';
+import type { GoogleOAuth2ClientFactory } from './security/authVerifier.js';
 import { registerCorsPolicy } from './security/cors.js';
+import type { EmailDeliveryService } from './security/emailDelivery.js';
 import { registerSecurityHeaders } from './security/headers.js';
 import { InMemoryRateLimitStore, registerRateLimiting, type RateLimitStore } from './security/rateLimiter.js';
 import { registerRequestIdHook, resolveRequestId } from './security/requestId.js';
@@ -22,6 +24,10 @@ export interface BuildAppOptions {
   auditService?: AuditService;
   authVerifier?: AuthTokenVerifier;
   tenantResolver?: TenantMembershipResolver;
+  emailDeliveryService?: EmailDeliveryService;
+  googleClientFactory?: GoogleOAuth2ClientFactory;
+  jwtSecret?: string | null;
+  googleClientId?: string | null;
   enableFastifyLogger?: boolean;
 }
 
@@ -64,17 +70,23 @@ export function buildApp(options: BuildAppOptions): AmalBackendInstance {
   registerCorsPolicy(app, config);
   registerRateLimiting(app, config, options.rateLimitStore ?? new InMemoryRateLimitStore(), options.nowProvider);
 
+  const resolvedJwtSecret = options.jwtSecret !== undefined ? options.jwtSecret : config.auth.jwtAccessSecret;
+  const resolvedGoogleClientId =
+    options.googleClientId !== undefined ? options.googleClientId : config.auth.googleClientId;
+
   registerHealthRoutes(app, config, db, startedAtMs);
   registerV1Routes(app, {
     db,
-    jwtSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || (config.nodeEnv === 'production' ? '' : 'amal_default_dev_secret_key_32_chars_min'),
+    jwtSecret: resolvedJwtSecret,
     jwtIssuer: config.auth.jwtIssuer,
     jwtAudience: config.auth.jwtAudience,
     jwtTtlSeconds: config.auth.jwtTtlSeconds,
-    ...(process.env.GOOGLE_CLIENT_ID ? { googleClientId: process.env.GOOGLE_CLIENT_ID } : {}),
+    googleClientId: resolvedGoogleClientId,
     audit,
     ...(options.authVerifier ? { authVerifier: options.authVerifier } : {}),
     ...(options.tenantResolver ? { tenantResolver: options.tenantResolver } : {}),
+    ...(options.emailDeliveryService ? { emailDeliveryService: options.emailDeliveryService } : {}),
+    ...(options.googleClientFactory ? { googleClientFactory: options.googleClientFactory } : {}),
   });
 
   app.addHook('onClose', async () => {

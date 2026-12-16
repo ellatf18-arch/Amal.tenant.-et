@@ -37,17 +37,21 @@ export function buildApp(options) {
     registerSecurityHeaders(app, config);
     registerCorsPolicy(app, config);
     registerRateLimiting(app, config, options.rateLimitStore ?? new InMemoryRateLimitStore(), options.nowProvider);
+    const resolvedJwtSecret = options.jwtSecret !== undefined ? options.jwtSecret : config.auth.jwtAccessSecret;
+    const resolvedGoogleClientId = options.googleClientId !== undefined ? options.googleClientId : config.auth.googleClientId;
     registerHealthRoutes(app, config, db, startedAtMs);
     registerV1Routes(app, {
         db,
-        jwtSecret: process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET || (config.nodeEnv === 'production' ? '' : 'amal_default_dev_secret_key_32_chars_min'),
+        jwtSecret: resolvedJwtSecret,
         jwtIssuer: config.auth.jwtIssuer,
         jwtAudience: config.auth.jwtAudience,
         jwtTtlSeconds: config.auth.jwtTtlSeconds,
-        ...(process.env.GOOGLE_CLIENT_ID ? { googleClientId: process.env.GOOGLE_CLIENT_ID } : {}),
+        googleClientId: resolvedGoogleClientId,
         audit,
         ...(options.authVerifier ? { authVerifier: options.authVerifier } : {}),
         ...(options.tenantResolver ? { tenantResolver: options.tenantResolver } : {}),
+        ...(options.emailDeliveryService ? { emailDeliveryService: options.emailDeliveryService } : {}),
+        ...(options.googleClientFactory ? { googleClientFactory: options.googleClientFactory } : {}),
     });
     app.addHook('onClose', async () => {
         await db.close();

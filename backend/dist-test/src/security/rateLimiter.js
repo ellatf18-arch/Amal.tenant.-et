@@ -1,4 +1,13 @@
 import { RateLimitError } from '../errors/appError.js';
+/**
+ * Process-local in-memory rate limit store.
+ *
+ * IMPORTANT ARCHITECTURE LIMITATION:
+ * Buckets live only inside this Node.js process's memory. This does NOT provide
+ * distributed rate limiting across multiple backend replicas/instances in production.
+ * Before multi-instance production scaling, bind a shared store (e.g., Redis)
+ * implementing `RateLimitStore`.
+ */
 export class InMemoryRateLimitStore {
     buckets = new Map();
     maxTrackedKeys;
@@ -49,7 +58,8 @@ function defaultKeyForRequest(request, bucketGroup) {
 }
 export function registerRateLimiting(app, config, store = new InMemoryRateLimitStore(), nowProvider = () => Date.now()) {
     app.addHook('onRequest', async (request, reply) => {
-        const path = request.url.split('?')[0] ?? request.url;
+        const rawPath = request.url.split('?')[0] ?? request.url;
+        const path = rawPath.toLowerCase();
         // Skip health probes from consumer throttling so orchestrators never flap
         if (path === '/health' || path === '/health/live' || path === '/health/ready') {
             return;
