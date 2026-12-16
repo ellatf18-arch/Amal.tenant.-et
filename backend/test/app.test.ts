@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config/env.js';
-import type { DatabasePool, PgPoolLike } from '../src/db/pool.js';
+import type { DatabaseClient, DatabasePool, PgPoolLike } from '../src/db/pool.js';
+import type { AuthenticatedPrincipal } from '../src/security/authContext.js';
 import type { AuditService, AuditEventInput } from '../src/security/audit.js';
 import type { QueryResult, QueryResultRow } from 'pg';
 
@@ -264,13 +265,13 @@ test('registration atomically creates an owner business and membership when requ
     async query<T extends QueryResultRow = QueryResultRow>() {
       return makeResult<T>([]);
     },
-    async withTransaction<T>(fn) {
+    async withTransaction<T>(fn: (client: DatabaseClient) => Promise<T>) {
       return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
     },
-    async withUserTransaction<T>(_userId, fn) {
+    async withUserTransaction<T>(_userId: string, fn: (client: DatabaseClient) => Promise<T>) {
       return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
     },
-    async withNewUserTransaction<T>(userId, fn) {
+    async withNewUserTransaction<T>(userId: string, fn: (client: DatabaseClient) => Promise<T>) {
       const client = {
         async query<R extends QueryResultRow = QueryResultRow>(sql: string, params: ReadonlyArray<unknown> = []) {
           insertedStatements.push(sql);
@@ -308,7 +309,11 @@ test('registration atomically creates an owner business and membership when requ
       };
       return fn(client);
     },
-    async withTenantTransaction<T>(_principal, fn) {
+    async withTenantTransaction<T>(
+      _principal: AuthenticatedPrincipal,
+      fn: (client: DatabaseClient) => Promise<T>,
+      _businessId?: string | null,
+    ) {
       return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
     },
     async close() {},
