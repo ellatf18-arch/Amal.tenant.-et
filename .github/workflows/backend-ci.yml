@@ -24,9 +24,23 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend typecheck and tests
+    name: Backend typecheck, tests, and PostgreSQL migrations
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: amal_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d amal_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -52,3 +66,24 @@ jobs:
 
       - name: Build and run test suite
         run: npm test
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Apply all migrations to disposable PostgreSQL 16
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in db/migrations/*.sql; do
+            echo "Applying ${migration}"
+            psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file "${migration}"
+          done
+
+      - name: Verify PostgreSQL tenant isolation and least privilege
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file db/tests/postgres_security_smoke.sql
