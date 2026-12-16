@@ -220,7 +220,7 @@ ALTER TABLE public.suppliers ADD CONSTRAINT uq_suppliers_biz_id UNIQUE (business
 -- Add composite foreign keys enforcing same-tenant consistency.
 -- Fail closed before DDL if pre-existing orphan/cross-tenant references exist.
 -- Never delete or silently rewrite tenant records to make constraints pass.
-DO $
+DO $$
 DECLARE
     v_products BIGINT;
     v_media BIGINT;
