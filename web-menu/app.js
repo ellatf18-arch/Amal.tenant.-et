@@ -114,6 +114,8 @@ function render() {
   const t = UI_COPY[state.lang];
   const s = state.storefront;
   const badge = document.getElementById("status-badge");
+  const demoBadge = document.querySelector(".pill.demo");
+  if (demoBadge) demoBadge.classList.toggle("hidden", s !== DEMO_STOREFRONT);
   if (!s) {
     badge.textContent = "Unavailable";
     badge.className = "pill closed";
