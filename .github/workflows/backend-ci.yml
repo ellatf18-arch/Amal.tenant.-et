@@ -111,6 +111,7 @@ jobs:
           docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -e ACME_EMAIL=ci@example.invalid caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
           docker build --file deploy/Dockerfile.backend --tag amal-backend:ci .
           docker build --file deploy/Dockerfile.web --tag amal-web:ci .
+          docker compose --env-file /tmp/amal-ci.env -f deploy/compose.yaml run --rm --no-deps migrate node --input-type=module -e "import('./dist/config/env.js').then(({loadConfig}) => { loadConfig(); console.log('Migration production environment is valid.'); })"
 
       - name: Verify Node.js runtime pool against Neon validation (when configured)
         env:
