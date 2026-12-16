@@ -783,6 +783,169 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     },
   );
 
+  // Tenant menu category management. The business ID always comes from verified membership context.
+  app.get(
+    '/api/v1/businesses/me/categories',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `SELECT id, name_en, name_am, name_om, sort_order, is_visible, created_at, updated_at
+           FROM public.product_categories
+           WHERE business_id = $1 AND deleted_at IS NULL
+           ORDER BY sort_order ASC, name_en ASC`,
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      return { success: true, categories: result.rows };
+    },
+  );
+
+  app.post(
+    '/api/v1/businesses/me/categories',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request, reply) => {
+      const body = parseWithSchema(createCategoryBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `INSERT INTO public.product_categories
+             (business_id, name_en, name_am, name_om, sort_order, is_visible)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, name_en, name_am, name_om, sort_order, is_visible`,
+          [
+            tenant.businessId,
+            body.nameEn,
+            body.nameAm ?? '',
+            body.nameOm ?? '',
+            body.sortOrder ?? 0,
+            body.isVisible ?? true,
+          ],
+        ),
+        tenant.businessId,
+      );
+      const category = result.rows[0];
+      if (!category) throw new ServiceUnavailableError('Category creation did not return a database record');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_CREATED',
+        target: String(category.id),
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return reply.code(201).send({ success: true, category });
+    },
+  );
+
+  app.patch(
+    '/api/v1/businesses/me/categories/:categoryId',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request) => {
+      const { categoryId } = parseWithSchema(uuidParamSchema('categoryId'), request.params, 'params');
+      const body = parseWithSchema(updateCategoryBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const mapping: Record<string, keyof typeof body> = {
+        name_en: 'nameEn',
+        name_am: 'nameAm',
+        name_om: 'nameOm',
+        sort_order: 'sortOrder',
+        is_visible: 'isVisible',
+      };
+      const updates: string[] = [];
+      const values: unknown[] = [];
+      for (const [column, key] of Object.entries(mapping)) {
+        if (body[key] !== undefined) {
+          updates.push(`${column} = ${values.length + 1}`);
+          values.push(body[key]);
+        }
+      }
+      updates.push('updated_at = now()');
+      values.push(categoryId, tenant.businessId);
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.product_categories
+           SET ${updates.join(', ')}
+           WHERE id = ${values.length - 1}
+             AND business_id = ${values.length}
+             AND deleted_at IS NULL
+           RETURNING id, name_en, name_am, name_om, sort_order, is_visible`,
+          values,
+        ),
+        tenant.businessId,
+      );
+      const category = result.rows[0];
+      if (!category) throw new NotFoundError('Menu category not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_UPDATED',
+        target: categoryId,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, category };
+    },
+  );
+
+  app.delete(
+    '/api/v1/businesses/me/categories/:categoryId',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request) => {
+      const { categoryId } = parseWithSchema(uuidParamSchema('categoryId'), request.params, 'params');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.product_categories
+           SET deleted_at = now(), is_visible = FALSE, updated_at = now()
+           WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
+           RETURNING id`,
+          [categoryId, tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      if (result.rowCount !== 1) throw new NotFoundError('Menu category not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_DELETED',
+        target: categoryId,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, deleted: true };
+    },
+  );
+
   app.post(
     '/api/v1/businesses/me/subscriptions/bank-submissions',
     { preHandler: [requireAuth, requireOwner] },
