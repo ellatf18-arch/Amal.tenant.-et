@@ -36,10 +36,10 @@ paths:
         '429': { description: Rate limit exceeded }
   /auth/password-reset/request:
     post:
-      summary: Request time-limited password reset token
+      summary: Request a password reset email (disabled until email delivery is configured)
       security: []
       responses:
-        '202': { description: Generic accepted status to prevent account enumeration }
+        '503': { description: Email delivery is not configured; no reset token is created }
   /auth/logout:
     post:
       summary: Revoke active session token
