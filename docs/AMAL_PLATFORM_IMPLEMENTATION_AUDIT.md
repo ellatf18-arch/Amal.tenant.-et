@@ -210,8 +210,9 @@ This section supersedes the earlier proposed remediation wording in Section 10 w
 - CI now provisions a disposable PostgreSQL 16 service.
 - CI applies the complete repository migration chain 001–009 in order.
 - CI runs `backend/db/tests/postgres_security_smoke.sql`, which checks runtime-role attributes, restricted account-column privileges, diagnostic function denial, forced RLS, cross-tenant business read isolation, cross-tenant update denial, and owner-authorized membership creation.
-- GitHub Actions run `49908995260` for commit `1a6a4b07c41b683d16ea8f0e3a118616b19c1445` **passed**: PostgreSQL 16 initialized, all migrations 001–009 applied, and the initial real-PostgreSQL privilege/tenant smoke test passed. Backend typecheck and unit suite also passed.
-- After that successful run, owner-before-membership bootstrap was added, owner/role helper functions were changed to invoker-scoped, and the smoke test was expanded to cover owner bootstrap, cross-tenant membership denial, and cross-tenant menu-category isolation. A new run for the expanded tests is pending/in progress; the earlier pass does not validate these later changes.
+- GitHub Actions run `49909282085` for commit `9258d0e3fd0ea11f45328e770ee276613312d940` **passed**: PostgreSQL 16 initialized, all migrations 001–009 applied, and the real-PostgreSQL smoke test passed owner-before-membership bootstrap, cross-tenant business read isolation, cross-tenant business update denial, cross-tenant membership creation denial, and initial runtime privilege checks. Backend typecheck and unit suite also passed.
+- The owner/role helper functions in that passing run are invoker-scoped; the owner predicate does not rely on a privileged SECURITY DEFINER bypass.
+- Subsequent tests added cross-tenant menu-category read/write isolation and extra session/account deletion privilege assertions. CI for those latest additions is queued/in progress; the earlier pass does not validate those final additions.
 
 ### Remaining release blockers
 
