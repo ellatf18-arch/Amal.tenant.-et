@@ -217,7 +217,71 @@ export class PostgresDatabasePool implements DatabasePool {
     }
 
     return this.withTransaction(async (client) => {
-      // Query database user record to verify true db-backed identity and admin status
+      // Never run tenant requests through a superuser/BYPASSRLS database account.
+      // Check both the effective role and the original login role; checking only
+      // current_user would miss a privileged session_user after SET ROLE.
+      const roleRes = await client.query<{
+        current_user_name: string;
+        session_user_name: string;
+        current_role_is_superuser: boolean;
+        current_role_bypasses_rls: boolean;
+        current_role_can_create_database: boolean;
+        current_role_can_create_role: boolean;
+        current_role_can_replicate: boolean;
+        session_role_is_superuser: boolean;
+        session_role_bypasses_rls: boolean;
+        session_role_can_create_database: boolean;
+        session_role_can_create_role: boolean;
+        session_role_can_replicate: boolean;
+      }>(`
+        SELECT
+          current_user::TEXT AS current_user_name,
+          session_user::TEXT AS session_user_name,
+          current_role_meta.rolsuper AS current_role_is_superuser,
+          current_role_meta.rolbypassrls AS current_role_bypasses_rls,
+          current_role_meta.rolcreatedb AS current_role_can_create_database,
+          current_role_meta.rolcreaterole AS current_role_can_create_role,
+          current_role_meta.rolreplication AS current_role_can_replicate,
+          session_role_meta.rolsuper AS session_role_is_superuser,
+          session_role_meta.rolbypassrls AS session_role_bypasses_rls,
+          session_role_meta.rolcreatedb AS session_role_can_create_database,
+          session_role_meta.rolcreaterole AS session_role_can_create_role,
+          session_role_meta.rolreplication AS session_role_can_replicate
+        FROM pg_catalog.pg_roles AS current_role_meta
+        JOIN pg_catalog.pg_roles AS session_role_meta
+          ON session_role_meta.rolname = session_user
+        WHERE current_role_meta.rolname = current_user
+      `);
+      const dbRole = roleRes.rows[0];
+      if (
+        !dbRole ||
+        dbRole.current_role_is_superuser ||
+        dbRole.current_role_bypasses_rls ||
+        dbRole.current_role_can_create_database ||
+        dbRole.current_role_can_create_role ||
+        dbRole.current_role_can_replicate ||
+        dbRole.session_role_is_superuser ||
+        dbRole.session_role_bypasses_rls ||
+        dbRole.session_role_can_create_database ||
+        dbRole.session_role_can_create_role ||
+        dbRole.session_role_can_replicate
+      ) {
+        this.logger.error('unsafe_database_runtime_role', {
+          currentUser: dbRole?.current_user_name ?? 'unknown',
+          sessionUser: dbRole?.session_user_name ?? 'unknown',
+        });
+        throw new ServiceUnavailableError(
+          'Tenant database access requires a dedicated non-privileged login role with RLS enforcement; privileged owner or BYPASSRLS connections are refused',
+        );
+      }
+
+      // Establish transaction-local identity before any RLS-protected identity
+      // or membership lookup. These values come from a validated server-side
+      // AuthenticatedPrincipal and the UUID-validated requested tenant context.
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
+      await client.query("SELECT set_config('app.current_business_id', $1, true)", [businessId ?? '']);
+
+      // RLS now exposes only the principal's own active database identity.
       const userRes = await client.query(
         'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL',
         [userId],
@@ -228,26 +292,21 @@ export class PostgresDatabasePool implements DatabasePool {
       const dbIsAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
 
       // Require the token principal and live database record to agree in both directions.
-      // This prevents stale admin claims after demotion and forged admin elevation.
       if (claimedIsAdmin !== dbIsAdmin) {
         throw new Error('Authentication principal platform-admin status does not match the active database record');
       }
 
-      // If a businessId is requested, enforce server-side active membership or platform admin verification
-      if (businessId !== null) {
-        if (!dbIsAdmin) {
-          const membershipRes = await client.query(
-            'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3',
-            [userId, businessId, 'ACTIVE'],
-          );
-          if (membershipRes.rowCount === 0) {
-            throw new Error('Unauthorized tenant context: user is not an active member of the requested business');
-          }
+      // The RLS-protected membership lookup confirms access to the requested tenant.
+      if (businessId !== null && !dbIsAdmin) {
+        const membershipRes = await client.query(
+          'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3',
+          [userId, businessId, 'ACTIVE'],
+        );
+        if (membershipRes.rowCount === 0) {
+          throw new Error('Unauthorized tenant context: user is not an active member of the requested business');
         }
       }
 
-      await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
-      await client.query("SELECT set_config('app.current_business_id', $1, true)", [businessId ?? '']);
       return fn(client);
     });
   }
