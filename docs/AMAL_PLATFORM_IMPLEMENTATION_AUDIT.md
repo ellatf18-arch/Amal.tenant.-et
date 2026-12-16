@@ -190,3 +190,34 @@ Although its header describes it as additive, `007_amal_db_fk_precheck_and_runti
 5. Only after those gates pass should a clean Neon project be considered for migration. Existing Neon projects remain untouched.
 
 **Current decision:** database migration remains NO-GO. These findings are source-code review findings; no SQL was executed and no Neon database was modified.
+
+
+## 11. Migration remediation and PostgreSQL CI gate (2026-12-17)
+
+This section supersedes the earlier proposed remediation wording in Section 10 where repository files have since been corrected on this feature branch.
+
+### Changes now committed to the feature branch
+
+- Migration 006 now performs a fail-closed, read-only precheck for cross-tenant/orphan references before adding composite foreign keys. It raises an exception with per-table counts; it does not delete or silently rewrite records.
+- Employee branch deletion uses a column-scoped `ON DELETE SET NULL (branch_id)`, preserving the non-null tenant `business_id`. QR branch deletion retains the existing cascade behavior.
+- Migration 007 no longer contains automatic DELETE/UPDATE cleanup or blanket grants/default privileges. It hardens the runtime group role and documents that caller-controlled `app.*` GUC values are not authentication.
+- Migration 008 replaces blanket runtime grants with table/operation-specific privileges. User, session, and password-reset writes are column-scoped; runtime cannot update `users.is_platform_admin`, directly delete users, or directly delete sessions/reset tokens. Audit writes are insert-only; payment reviews are read-only to runtime.
+- Migration 006 adds owner-scoped membership INSERT/UPDATE policies and explicit runtime EXECUTE grants for the helper functions used by those policies.
+- Migration 008's inconsistency report covers products, media, departments, purchase orders, employees, and QR records. Its SECURITY DEFINER function remains unavailable to PUBLIC and the runtime role; no insecure admin execution grant was added.
+
+### New automated database verification
+
+- CI now provisions a disposable PostgreSQL 16 service.
+- CI applies the complete repository migration chain 001–009 in order.
+- CI runs `backend/db/tests/postgres_security_smoke.sql`, which checks runtime-role attributes, restricted account-column privileges, diagnostic function denial, forced RLS, cross-tenant business read isolation, cross-tenant update denial, and owner-authorized membership creation.
+- The GitHub Actions run triggered for the migration/CI changes is pending/in progress at the time of this report. No successful PostgreSQL run is claimed yet.
+
+### Remaining release blockers
+
+1. Obtain a successful CI run applying all migrations 001–009 to PostgreSQL 16 and executing the smoke test. Fix every failure before proceeding.
+2. Expand PostgreSQL tests to cover tenant writes across menu tables, support grants, platform-admin boundaries, password-reset single-use, and connection-pool context isolation.
+3. Review the `public_storefronts` view security model and the trust boundary for caller-settable `app.*` GUC values.
+4. Decide whether migration 009's diagnostic function needs an application-facing admin route. It remains owner-only until a safe, independently authenticated execution path is designed.
+5. Reconcile the existing Neon schema mismatch separately. Do not connect or migrate either existing Neon branch.
+
+**Current decision:** migration work is being corrected on the feature branch; Neon remains untouched, Phase 4.2 remains NO-GO, and no merge or deployment is authorized.
