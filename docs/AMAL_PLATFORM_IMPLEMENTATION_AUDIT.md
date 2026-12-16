@@ -249,3 +249,41 @@ A separate Free-plan Neon project was created specifically for validation, leavi
 4. Keep the PR draft until all tests and schema reviews are complete. No merge, production migration, or deployment has occurred.
 
 **Current decision:** clean validation migrations are now passing on PostgreSQL 16 CI and PostgreSQL 18 Neon. Phase 4.2 is improved but remains NO-GO pending the remaining security tests and public-view/authentication trust-boundary review.
+
+
+## 13. Application RLS context and public-menu integration (2026-12-17)
+
+The next application-layer review found that database migrations passing was not sufficient: the backend queried RLS-protected `users` and `memberships` before setting transaction-local identity, and it did not reject a privileged database login. The following corrections are now on this feature branch.
+
+### Runtime connection and transaction boundary
+
+- `checkHealth()` now verifies both `current_user` and `session_user` are non-superuser, non-BYPASSRLS, non-CREATEDB, non-CREATEROLE, and non-replication roles. Unsafe owner connections fail readiness.
+- `withRlsIdentityTransaction()` checks role attributes and sets `app.current_user_id` / `app.current_business_id` transaction-locally before any RLS-protected user or membership lookup.
+- Added `withUserTransaction()` for verified existing users and `withNewUserTransaction()` for server-generated new-user UUIDs.
+- `withTenantTransaction()` now performs the database-backed admin and membership checks after RLS identity is established.
+- Auth session verification, tenant membership resolution, logout, password-reset operations, and authenticated audit persistence now use user-scoped RLS transactions rather than unscoped direct queries.
+- `scripts/migrate.ts` now requires `MIGRATION_DATABASE_URL`; schema migrations must not run using the application runtime `DATABASE_URL`. The application URL must use a dedicated non-privileged login role that inherits `amal_app_runtime`.
+
+### Public digital menu boundary
+
+- Public business details are served through the explicit `public_storefronts` projection view, which contains only storefront fields and direct business payment details intended for customers.
+- The base `businesses` table remains tenant-scoped; no public SELECT policy is left on the base table.
+- Published, visible categories, available products, and primary product media have public SELECT policies that resolve publication through the storefront projection. Tenant write policies remain membership-scoped.
+- The public API now queries the projection view instead of `SELECT b.*` from the base business table.
+- Added narrowly scoped SECURITY DEFINER exact-match lookup functions for login and password-reset discovery, plus a self-registration insert policy that requires the inserted user ID to match the server-generated transaction identity. Runtime cannot set the platform-admin flag.
+
+### Latest validation
+
+- GitHub Actions run `49912949383` for commit `83d4e9ad` **passed**: Node typecheck, test suite, full migrations 001–009 on disposable PostgreSQL 16, and the expanded smoke test.
+- Clean Neon PostgreSQL 18 branch `migration-validation-3` applied the updated migration 009 and passed the same smoke checks through a temporary non-privileged login probe inheriting `amal_app_runtime`: public storefront projection, no public base-business visibility, public catalog reads, auth lookup functions, self-registration, owner membership bootstrap, cross-tenant business isolation, and tenant-scoped writes.
+- The temporary validation branch is non-default. The validation project's default branch and the pre-existing Neon project remain unchanged.
+
+### Remaining release blockers
+
+1. Add real PostgreSQL integration tests for the Node `withUserTransaction` / `withTenantTransaction` code paths using the actual runtime login role (not only SQL smoke equivalents).
+2. Add support-grant approval/expiry, platform-admin actions, password-reset single-use/session revocation, and pooled-connection GUC isolation tests.
+3. Review auth lookup function ownership, execution grants, rate limiting, and reset-token delivery. The current password-reset route persists a token but delivery integration remains incomplete.
+4. Confirm the deployment secret path provides a dedicated runtime login URL and a separate migration URL; never use `neondb_owner` for app traffic.
+5. Keep PR #1 draft and do not merge/deploy until these gates pass.
+
+**Current decision:** database migrations and SQL-level tenant/public-menu tests pass on PostgreSQL 16 and PostgreSQL 18. The backend RLS transaction boundary has been corrected in source, but full app-to-PostgreSQL integration and remaining auth/support/admin tests are still required. Phase 4.2 remains NO-GO.
