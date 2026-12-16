@@ -12,6 +12,8 @@ import {
 import { hashPassword, verifyPassword, signJwt, verifyGoogleIdToken, PostgresAuthVerifier, PostgresTenantMembershipResolver } from '../../../security/authVerifier.js';
 import {
   bankSubmissionBodySchema,
+  createCategoryBodySchema,
+  createProductBodySchema,
   googleAuthBodySchema,
   loginBodySchema,
   parseWithSchema,
@@ -21,6 +23,8 @@ import {
   registerBodySchema,
   slugParamSchema,
   updateBusinessProfileBodySchema,
+  updateCategoryBodySchema,
+  updateProductBodySchema,
   uuidParamSchema,
 } from '../../validation.js';
 
@@ -66,6 +70,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     resolver,
   );
   const requireOwner = buildRequireTenantRoleHook(new Set(['OWNER', 'ORG_ADMIN']), resolver);
+  const requireBusinessOwner = buildRequireTenantRoleHook(new Set(['OWNER']), resolver);
+  const requireMenuEditor = buildRequireTenantRoleHook(
+    new Set(['OWNER', 'MANAGER', 'MENU_EDITOR', 'ORG_ADMIN']),
+    resolver,
+  );
   const requireAdmin = buildRequireTenantRoleHook(new Set(['PLATFORM_ADMIN']), resolver);
 
   app.get('/api/v1', async () => ({
