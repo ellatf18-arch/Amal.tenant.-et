@@ -242,13 +242,15 @@ test('protected tenant and admin routes fail closed without Bearer authenticatio
     for (const url of [
       '/api/v1/businesses/me/categories',
       '/api/v1/businesses/me/products',
-      '/api/v1/businesses/me/publish',
       '/api/v1/businesses/me/qr',
       '/api/v1/businesses/me/qr.svg',
     ]) {
       const protectedRes = await app.inject({ method: 'GET', url });
       assert.equal(protectedRes.statusCode, 401, `${url} must require authentication`);
     }
+
+    const publishRes = await app.inject({ method: 'POST', url: '/api/v1/businesses/me/publish' });
+    assert.equal(publishRes.statusCode, 401);
   } finally {
     await app.close();
   }
