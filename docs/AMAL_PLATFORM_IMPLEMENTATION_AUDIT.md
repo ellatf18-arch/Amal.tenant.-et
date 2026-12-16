@@ -323,3 +323,18 @@ Without that secret, the workflow clearly reports the live integration step as s
 The runtime guard was also tightened: it rejects a session that has membership in any elevated PostgreSQL role (including indirect membership) and rejects a connection where `current_user` differs from `session_user`. Unit tests cover both conditions.
 
 **Release status:** the actual Node-to-Neon test is implemented but not yet executed against Neon because no secure runtime connection secret is configured in GitHub Actions. Phase 4.2 remains NO-GO until that live test and the remaining support/admin, full request-path, and reset-delivery tests pass.
+
+
+## 16. Elevated-role inheritance and column-level runtime grant verification (2026-12-17)
+
+The runtime role guard now rejects both direct privilege flags and membership (including indirect membership) in any elevated PostgreSQL role with SUPERUSER, BYPASSRLS, CREATEDB, CREATEROLE, or REPLICATION. It also requires `current_user = session_user`, preventing role-switched connections. The exact membership query was executed against Neon PostgreSQL 18: the owner correctly reports elevated membership; the dedicated runtime probe reports none.
+
+A follow-up grant audit initially appeared to show missing account-table DML because PostgreSQL's `has_table_privilege(..., 'INSERT'/'UPDATE')` reports table-level grants and does not include the intended column-level grants. This was a false alarm, not a missing permission. The correct `has_column_privilege` checks against the inherited runtime role all passed for the actual backend operations:
+
+- User registration INSERT fields and password-hash / updated-at UPDATE.
+- Authentication-session INSERT fields and revoked-at UPDATE.
+- Password-reset-token INSERT fields and used-at UPDATE.
+
+The role continues to have no table-wide INSERT/UPDATE/DELETE grant on those account tables, and no direct table grants on the temporary login probe. This preserves operation-scoped least privilege.
+
+Latest GitHub Actions run `49915459302` for commit `c30047c4` passed: JavaScript syntax check, TypeScript typecheck, backend tests, PostgreSQL 16 migrations 001–009, and the PostgreSQL tenant-isolation/security smoke test. The optional real Node-to-Neon integration step is present; it only executes when the repository secret `AMAL_NEON_RUNTIME_DATABASE_URL` is configured. Its execution against Neon is still a release gate, not a claimed pass.
