@@ -83,8 +83,17 @@ paths:
       summary: Request signed private upload URL with MIME/size validation
       responses:
         '201': { description: Signed upload URL + mediaId }
+  /businesses/me/publish:
+    post:
+      summary: Publish a menu after at least one visible category and one available product exist
+      responses:
+        '200': { description: Published business and public menu URL }
+        '400': { description: Menu is incomplete }
   /businesses/me/qr:
-    get: { summary: Get canonical QR record encoding https://amal.et/m/<slug> }
+    get:
+      summary: Get or create the canonical QR payload record for https://amal.et/m/<slug>
+      responses:
+        '200': { description: Canonical URL payload and QR record metadata; image rendering/export remains a separate implementation gate }
   /businesses/me/staff/invitations:
     post: { summary: Invite staff member by email and role }
   /businesses/me/staff/{membershipId}/revoke:
