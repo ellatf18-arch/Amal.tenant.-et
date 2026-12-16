@@ -26,15 +26,27 @@ VALUES
    (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
    'tenant-b-smoke', 'Tenant B Business', 'Jimma', '+251900000002');
 
+INSERT INTO public.businesses
+  (id, owner_user_id, category_id, slug, name, address, phone, is_published)
+VALUES
+  ('20000000-0000-4000-8000-000000000004',
+   '10000000-0000-4000-8000-000000000001',
+   (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
+   'support-private-a', 'Support Private A', 'Jimma', '+251900000004', FALSE),
+  ('20000000-0000-4000-8000-000000000005',
+   '10000000-0000-4000-8000-000000000002',
+   (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
+   'support-private-b', 'Support Private B', 'Jimma', '+251900000005', FALSE);
+
 INSERT INTO public.support_requests
   (id, business_id, requester_user_id, approver_user_id, reason, duration_minutes, status, approved_at, expires_at)
 VALUES
   ('60000000-0000-4000-8000-000000000001',
-   '20000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000004',
    '10000000-0000-4000-8000-000000000006',
    NULL, 'CI dual-approval test', 30, 'PENDING_APPROVAL', NULL, NULL),
   ('60000000-0000-4000-8000-000000000002',
-   '20000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000004',
    '10000000-0000-4000-8000-000000000007',
    '10000000-0000-4000-8000-000000000005',
    'CI expired-grant test', 30, 'ACTIVE', now() - interval '2 hours', now() - interval '1 hour'),
@@ -50,6 +62,13 @@ VALUES
   ('30000000-0000-4000-8000-000000000002',
    '20000000-0000-4000-8000-000000000002', 'Tenant B Menu');
 
+INSERT INTO public.product_categories (id, business_id, name_en)
+VALUES
+  ('30000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000004', 'Support Private A Menu'),
+  ('30000000-0000-4000-8000-000000000004',
+   '20000000-0000-4000-8000-000000000005', 'Support Private B Menu');
+
 INSERT INTO public.products
   (id, business_id, category_id, name_en, price_etb_cents)
 VALUES
@@ -59,6 +78,16 @@ VALUES
   ('40000000-0000-4000-8000-000000000002',
    '20000000-0000-4000-8000-000000000002',
    '30000000-0000-4000-8000-000000000002', 'Tenant B Product', 15000);
+
+INSERT INTO public.products
+  (id, business_id, category_id, name_en, price_etb_cents)
+VALUES
+  ('40000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000004',
+   '30000000-0000-4000-8000-000000000003', 'Support Private A Product', 12500),
+  ('40000000-0000-4000-8000-000000000004',
+   '20000000-0000-4000-8000-000000000005',
+   '30000000-0000-4000-8000-000000000004', 'Support Private B Product', 15000);
 
 INSERT INTO public.product_media
   (business_id, product_id, media_type, storage_key, cdn_url, mime_type, file_size_bytes, is_primary)
@@ -527,8 +556,8 @@ BEGIN
   SELECT count(*) INTO v_support_businesses
   FROM public.businesses
   WHERE id IN (
-    '20000000-0000-4000-8000-000000000001',
-    '20000000-0000-4000-8000-000000000002'
+    '20000000-0000-4000-8000-000000000004',
+    '20000000-0000-4000-8000-000000000005'
   );
   IF v_support_businesses <> 1 THEN
     RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_support_businesses;
@@ -537,8 +566,8 @@ BEGIN
   SELECT count(*) INTO v_support_products
   FROM public.products
   WHERE id IN (
-    '40000000-0000-4000-8000-000000000001',
-    '40000000-0000-4000-8000-000000000002'
+    '40000000-0000-4000-8000-000000000003',
+    '40000000-0000-4000-8000-000000000004'
   );
   IF v_support_products <> 1 THEN
     RAISE EXCEPTION 'Support agent must read only the granted business menu; saw %', v_support_products;
@@ -546,7 +575,7 @@ BEGIN
 
   UPDATE public.products
   SET name_en = 'SUPPORT_WRITE_MUST_FAIL'
-  WHERE id = '40000000-0000-4000-8000-000000000001';
+  WHERE id = '40000000-0000-4000-8000-000000000003';
   GET DIAGNOSTICS v_affected = ROW_COUNT;
   IF v_affected <> 0 THEN
     RAISE EXCEPTION 'Read-only support agent modified tenant product';
@@ -556,7 +585,7 @@ BEGIN
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000007', true);
   SELECT count(*) INTO v_support_businesses
   FROM public.businesses
-  WHERE id = '20000000-0000-4000-8000-000000000001';
+  WHERE id = '20000000-0000-4000-8000-000000000004';
   IF v_support_businesses <> 0 THEN
     RAISE EXCEPTION 'Expired support grant still exposes tenant business';
   END IF;
