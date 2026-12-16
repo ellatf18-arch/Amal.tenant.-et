@@ -212,7 +212,8 @@ This section supersedes the earlier proposed remediation wording in Section 10 w
 - CI runs `backend/db/tests/postgres_security_smoke.sql`, which checks runtime-role attributes, restricted account-column privileges, diagnostic function denial, forced RLS, cross-tenant business read isolation, cross-tenant update denial, and owner-authorized membership creation.
 - GitHub Actions run `49909282085` for commit `9258d0e3fd0ea11f45328e770ee276613312d940` **passed**: PostgreSQL 16 initialized, all migrations 001–009 applied, and the real-PostgreSQL smoke test passed owner-before-membership bootstrap, cross-tenant business read isolation, cross-tenant business update denial, cross-tenant membership creation denial, and initial runtime privilege checks. Backend typecheck and unit suite also passed.
 - The owner/role helper functions in that passing run are invoker-scoped; the owner predicate does not rely on a privileged SECURITY DEFINER bypass.
-- Subsequent tests added cross-tenant menu-category read/write isolation and extra session/account deletion privilege assertions. CI for those latest additions is queued/in progress; the earlier pass does not validate those final additions.
+- GitHub Actions run `49909374333` for commit `290e13b43fc5249999bf168cb1c0b10763a2746d` **also passed** with the expanded test suite, including cross-tenant menu-category read isolation and cross-tenant menu-category update denial.
+- The latest follow-up removes an unused runtime context diagnostic function from migration 007 and adds explicit assertions that runtime cannot delete sessions/reset tokens or update account deletion markers. Its CI run is queued/in progress; those last assertions still need confirmation.
 
 ### Remaining release blockers
 
