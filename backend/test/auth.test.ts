@@ -97,7 +97,7 @@ test('JWT signing and verification enforces strict HS256 algorithm, mandatory cl
     audience,
     -10, // expired
   );
-  assert.throws(() => verifyJwtToken(expiredToken, secret, issuer, audience), /Expired JWT token/);
+  assert.throws(() => verifyJwtToken(expiredToken, secret, issuer, audience), /issue time or expiration is invalid/);
 });
 
 test('PostgresAuthVerifier validates token hash, user, and active session state against database', async () => {
