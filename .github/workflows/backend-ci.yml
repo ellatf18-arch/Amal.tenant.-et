@@ -61,6 +61,9 @@ jobs:
       - name: Validate public mobile-web menu JavaScript
         run: node --check ../web-menu/app.js
 
+      - name: Validate business owner portal JavaScript
+        run: node --check ../web-owner/app.js
+
       - name: Typecheck
         run: npm run typecheck
 
