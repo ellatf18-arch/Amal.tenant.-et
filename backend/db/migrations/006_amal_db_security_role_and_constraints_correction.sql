@@ -51,6 +51,44 @@ CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, al
 $$ LANGUAGE SQL STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public;
 
+-- Harden role/owner predicates used by RLS and explicitly scope function execution.
+CREATE OR REPLACE FUNCTION public.amal_is_business_owner(target_business_id UUID) RETURNS BOOLEAN AS $
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.businesses b
+        WHERE b.id = target_business_id
+          AND b.owner_user_id = public.amal_current_user_id()
+    );
+$ LANGUAGE SQL STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public;
+
+REVOKE ALL ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.amal_is_business_owner(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) TO amal_app_runtime;
+GRANT EXECUTE ON FUNCTION public.amal_is_business_owner(UUID) TO amal_app_runtime;
+
+-- Permit initial owner membership creation without requiring a membership
+-- that does not exist yet. Only an owner, existing owner/org-admin, or
+-- independently verified platform admin can create or change memberships.
+CREATE POLICY memberships_insert_owner ON public.memberships
+    FOR INSERT WITH CHECK (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    );
+
+CREATE POLICY memberships_update_owner ON public.memberships
+    FOR UPDATE USING (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    )
+    WITH CHECK (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    );
+
 -- Product Categories: SELECT (member or support), INSERT/UPDATE (OWNER, MANAGER, ORG_ADMIN), DELETE (OWNER, ORG_ADMIN)
 CREATE POLICY categories_select ON public.product_categories
     FOR SELECT USING (
