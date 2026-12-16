@@ -167,6 +167,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
     silentLogger,
     mockPool,
+    'migration',
   );
 
   // Production run skips 003_seed_dev.sql automatically
