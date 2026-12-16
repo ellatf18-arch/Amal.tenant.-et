@@ -12,7 +12,7 @@ The feature branch contains:
 - Public customer menu in `web-menu/`.
 - PostgreSQL migrations 001–011 and expanded RLS/security smoke tests.
 
-GitHub Actions run `49919969676` passed the JavaScript checks, backend typecheck/tests, migrations 001–011 on PostgreSQL 16, and PostgreSQL tenant/security smoke tests.
+GitHub Actions run `49921658936` (run #283, commit `520df5ef63422baac21634bb29f2eb686d97ec4d`) passed the JavaScript checks, backend typecheck/tests, migrations 001–011 on disposable PostgreSQL 16, and PostgreSQL tenant/security smoke tests. The separate Neon runtime test and real PostgreSQL integration test were skipped because their repository secrets were not configured.
 
 ## Required GitHub Actions secret
 
@@ -21,7 +21,7 @@ The optional live Node-to-Neon test is skipped until this repository secret exis
 - Name: `AMAL_NEON_RUNTIME_DATABASE_URL`
 - Purpose: opt-in live Node.js `pg` pool integration test.
 - Target: separate Neon validation project, branch `migration-validation-3`, database `neondb`.
-- Login role: dedicated non-privileged login that inherits `amal_app_runtime`; never use `neondb_owner`.
+- Login role: `amal_ci_runtime_probe` on the validation branch; it is a dedicated login inheriting `amal_app_runtime` and has no superuser, BYPASSRLS, CREATEDB, CREATEROLE or replication attributes. Never use `neondb_owner`.
 
 Add it in GitHub → repository Settings → Secrets and variables → Actions → New repository secret. Obtain the connection string from Neon for the dedicated runtime login. Do not paste credentials into chat, source files, commits or pull-request comments.
 
@@ -77,3 +77,16 @@ No hosting provider has been selected or connected for this repository, so these
 Ronda could not create a preview for this repository: its detector classifies the repository root as an Android project and explicitly refuses to retry with an app-folder override. The Ronda workspace can see a separate existing project, `abdmesu-maker/amal-platform`, but that is not this feature branch and should not be treated as a preview of the current code.
 
 To preview the current `web-menu/` and `web-owner/` apps in Ronda, grant the Ronda GitHub application access to the repository owner/organization or create a dedicated web-only repository. The Ronda project picker is available in the conversation; no separate repository was created.
+
+
+## Dependency pin audit
+
+The independent GitHub Actions pin checker found two mutable action tags in `.github/workflows/backend-ci.yml`. Both are now pinned to full commit SHAs:
+- `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683` (`v4.2.2`)
+- `actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020` (`v4.4.0`)
+
+The follow-up audit classified both as full commit SHAs, with zero unresolved references. This is a direct-reference format check; it does not audit transitive dependencies.
+
+## Validation branch observation
+
+A read-only check of `amal-clean-validation / migration-validation-3` confirmed the runtime login role and the one-primary-QR partial unique index. Its `public.schema_migrations` table currently has no rows. Therefore, this branch is not evidence that the Node migration runner has recorded migrations 001–011 there. Do not run the migration runner against this existing schema blindly; use a fresh empty validation branch for a complete migration-runner rehearsal.
