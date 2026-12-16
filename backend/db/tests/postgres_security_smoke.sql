@@ -50,6 +50,15 @@ VALUES
 INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at)
 VALUES ('10000000-0000-4000-8000-000000000001', 'smoke-reset-token-hash', now() + interval '1 hour');
 
+INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+VALUES (
+  '50000000-0000-4000-8000-000000000002',
+  '10000000-0000-4000-8000-000000000002',
+  'tenant-b-session-hash',
+  now() + interval '1 hour',
+  '127.0.0.2'
+);
+
 INSERT INTO public.memberships (user_id, business_id, role_id, status)
 SELECT '10000000-0000-4000-8000-000000000002',
        '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
@@ -207,6 +216,61 @@ BEGIN
   SELECT '10000000-0000-4000-8000-000000000001',
          '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
   FROM public.roles WHERE code = 'OWNER';
+
+  -- Session issuance/revocation and password-reset consumption remain user-scoped.
+  INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+  VALUES (
+    '50000000-0000-4000-8000-000000000001',
+    '10000000-0000-4000-8000-000000000001',
+    'tenant-a-session-hash',
+    now() + interval '1 hour',
+    '127.0.0.1'
+  );
+
+  UPDATE public.auth_sessions
+  SET revoked_at = now()
+  WHERE id = '50000000-0000-4000-8000-000000000002';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Tenant A revoked Tenant B session';
+  END IF;
+
+  UPDATE public.auth_sessions
+  SET revoked_at = now()
+  WHERE id = '50000000-0000-4000-8000-000000000001'
+    AND user_id = '10000000-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'Tenant A could not revoke its own session';
+  END IF;
+
+  INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at)
+  VALUES ('10000000-0000-4000-8000-000000000001', 'runtime-reset-token-hash', now() + interval '1 hour');
+
+  UPDATE public.password_reset_tokens
+  SET used_at = now()
+  WHERE user_id = '10000000-0000-4000-8000-000000000001'
+    AND token_hash = 'runtime-reset-token-hash'
+    AND used_at IS NULL
+    AND expires_at > now();
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'Tenant A could not consume its own password-reset token';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.amal_auth_lookup_password_reset('runtime-reset-token-hash')
+  ) THEN
+    RAISE EXCEPTION 'Consumed password-reset token remained valid';
+  END IF;
+
+  UPDATE public.users
+  SET password_hash = 'smoke-test-updated-hash', updated_at = now()
+  WHERE id = '10000000-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'Tenant A could not update its own password hash';
+  END IF;
 
   -- Audit inserts must bind both the actor and any tenant to the RLS identity.
   INSERT INTO public.audit_logs (actor_user_id, actor_email, business_id, action, target)
