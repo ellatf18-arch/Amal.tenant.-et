@@ -397,3 +397,17 @@ Added `web-owner/`, a framework-free mobile-responsive business workspace that c
 The customer storefront now defaults to `https://api.amal.et` while still allowing a staging override. Both static apps need hosting rewrites: `/m/:slug` to `web-menu/index.html` and `/owner/` to `web-owner/index.html`.
 
 **Remaining product gates:** product image upload, direct-payment profile editing, password-reset email delivery, public hosting rewrites/DNS, and end-to-end live browser testing after API deployment.
+
+
+## 20. Primary QR record concurrency protection (migration 011)
+
+The QR retrieval endpoint previously used a read-then-insert sequence. Two simultaneous first-time requests could create duplicate primary QR records for one business.
+
+Added migration `011_one_primary_qr_record_per_business.sql`:
+- Fails closed if duplicate main QR records already exist.
+- Adds a partial unique index on `qr_records(business_id)` where `branch_id IS NULL`.
+- Does not delete or merge existing records.
+
+The API now uses `INSERT ... ON CONFLICT ... DO NOTHING` and re-reads the winning row after a concurrent insert. The PostgreSQL smoke test asserts that a second primary QR record is rejected.
+
+The Neon validation branch had no pre-existing duplicates; the unique index was applied and verified there. The default branch and old production project remain unchanged.
