@@ -168,9 +168,9 @@ interface GoogleJwksResponse {
 
 let googleJwksCache: { keys: GoogleJwk[]; expiresAt: number } | null = null;
 
-async function getGoogleSigningKeys(): Promise<GoogleJwk[]> {
+async function getGoogleSigningKeys(forceRefresh = false): Promise<GoogleJwk[]> {
   const now = Date.now();
-  if (googleJwksCache && googleJwksCache.expiresAt > now) {
+  if (!forceRefresh && googleJwksCache && googleJwksCache.expiresAt > now) {
     return googleJwksCache.keys;
   }
 
@@ -252,11 +252,17 @@ export async function verifyGoogleIdToken(
     throw new AuthenticationError('Unsupported Google ID token signing algorithm or missing key identifier');
   }
 
-  const keys = await getGoogleSigningKeys();
-  const jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
+  let keys = await getGoogleSigningKeys();
+  let jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
   if (!jwk) {
+    // Google may rotate signing keys before the cached JWKS expires. Refresh once
+    // before rejecting an otherwise well-formed token with an unfamiliar kid.
     googleJwksCache = null;
-    throw new AuthenticationError('Google ID token signing key is unknown or has rotated');
+    keys = await getGoogleSigningKeys(true);
+    jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
+  }
+  if (!jwk) {
+    throw new AuthenticationError('Google ID token signing key is unknown');
   }
 
   let signatureValid = false;
