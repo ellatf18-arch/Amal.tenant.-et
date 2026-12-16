@@ -219,7 +219,7 @@ export class PostgresDatabasePool implements DatabasePool {
     return this.withTransaction(async (client) => {
       // Query database user record to verify true db-backed identity and admin status
       const userRes = await client.query(
-        'SELECT id, is_platform_admin FROM public.users WHERE id = $1',
+        'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL',
         [userId],
       );
       if (userRes.rowCount === 0) {
@@ -227,9 +227,10 @@ export class PostgresDatabasePool implements DatabasePool {
       }
       const dbIsAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
 
-      // Prevent forged platform admin claims
-      if (claimedIsAdmin && !dbIsAdmin) {
-        throw new Error('Identity spoofing detected: principal claims platform admin status but database record is false');
+      // Require the token principal and live database record to agree in both directions.
+      // This prevents stale admin claims after demotion and forged admin elevation.
+      if (claimedIsAdmin !== dbIsAdmin) {
+        throw new Error('Authentication principal platform-admin status does not match the active database record');
       }
 
       // If a businessId is requested, enforce server-side active membership or platform admin verification
