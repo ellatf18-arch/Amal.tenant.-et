@@ -186,6 +186,7 @@
         $("product-description").value = product.description_en || "";
         $("product-price").value = (Number(product.price_etb_cents || 0) / 100).toFixed(2);
         $("product-dietary").value = product.dietary_tag || "NONE";
+        $("product-available").value = String(product.is_available !== false);
         $("product-submit").textContent = "Save product changes";
         $("product-name-en").focus();
       });
@@ -233,6 +234,7 @@
       : "Not published yet. Add at least one category and one available product.";
     $("publish-button").disabled = currentBusiness.is_published;
     $("publish-button").textContent = currentBusiness.is_published ? "Menu published" : "Publish menu";
+    $("load-qr-button").classList.toggle("hidden", !currentBusiness.is_published);
     renderCategories();
     renderProducts();
     showDashboard();
@@ -335,7 +337,7 @@
       descriptionEn: $("product-description").value.trim(),
       priceEtbCents: Math.round(price * 100),
       dietaryTag: $("product-dietary").value,
-      isAvailable: true,
+      isAvailable: $("product-available").value === "true",
     };
     try {
       if (editingProductId) {
@@ -354,6 +356,8 @@
       notify(error.message, true);
     }
   });
+
+  $("load-qr-button").addEventListener("click", loadQr);
 
   $("publish-button").addEventListener("click", async () => {
     try {
