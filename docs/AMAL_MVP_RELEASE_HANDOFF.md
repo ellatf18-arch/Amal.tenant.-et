@@ -70,3 +70,10 @@ No hosting provider has been selected or connected for this repository, so these
 - No production database has been modified.
 - No production deployment has been performed.
 - The separate Neon validation branch has had idempotent migration 010/011 DDL checks applied directly; those statements remain to be replayed and recorded by the migration runner when migration credentials are configured.
+
+
+## Live preview status
+
+Ronda could not create a preview for this repository: its detector classifies the repository root as an Android project and explicitly refuses to retry with an app-folder override. The Ronda workspace can see a separate existing project, `abdmesu-maker/amal-platform`, but that is not this feature branch and should not be treated as a preview of the current code.
+
+To preview the current `web-menu/` and `web-owner/` apps in Ronda, grant the Ronda GitHub application access to the repository owner/organization or create a dedicated web-only repository. The Ronda project picker is available in the conversation; no separate repository was created.
