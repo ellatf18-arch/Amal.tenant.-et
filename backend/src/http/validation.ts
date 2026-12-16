@@ -95,6 +95,72 @@ export const updateBusinessProfileBodySchema = z
   })
   .strict();
 
+const categoryFields = {
+  nameEn: z.string().trim().min(1).max(120),
+  nameAm: z.string().trim().max(120).optional(),
+  nameOm: z.string().trim().max(120).optional(),
+  sortOrder: z.number().int().min(0).max(100000).optional(),
+  isVisible: z.boolean().optional(),
+};
+
+export const createCategoryBodySchema = z
+  .object(categoryFields)
+  .strict();
+
+export const updateCategoryBodySchema = z
+  .object({
+    nameEn: categoryFields.nameEn.optional(),
+    nameAm: categoryFields.nameAm,
+    nameOm: categoryFields.nameOm,
+    sortOrder: categoryFields.sortOrder,
+    isVisible: categoryFields.isVisible,
+  })
+  .strict()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: 'At least one category field must be provided',
+  });
+
+const productFields = {
+  categoryId: z.string().uuid(),
+  nameEn: z.string().trim().min(1).max(120),
+  nameAm: z.string().trim().max(120).optional(),
+  nameOm: z.string().trim().max(120).optional(),
+  descriptionEn: z.string().trim().max(1000).optional(),
+  descriptionAm: z.string().trim().max(1000).optional(),
+  descriptionOm: z.string().trim().max(1000).optional(),
+  ingredientsText: z.string().trim().max(1000).optional(),
+  variantsText: z.string().trim().max(1000).nullable().optional(),
+  priceEtbCents: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  dietaryTag: z.enum(['NONE', 'FASTING', 'NON_FASTING']).optional(),
+  isAvailable: z.boolean().optional(),
+  sortOrder: z.number().int().min(0).max(100000).optional(),
+};
+
+export const createProductBodySchema = z
+  .object(productFields)
+  .strict();
+
+export const updateProductBodySchema = z
+  .object({
+    categoryId: productFields.categoryId.optional(),
+    nameEn: productFields.nameEn.optional(),
+    nameAm: productFields.nameAm,
+    nameOm: productFields.nameOm,
+    descriptionEn: productFields.descriptionEn,
+    descriptionAm: productFields.descriptionAm,
+    descriptionOm: productFields.descriptionOm,
+    ingredientsText: productFields.ingredientsText,
+    variantsText: productFields.variantsText,
+    priceEtbCents: productFields.priceEtbCents.optional(),
+    dietaryTag: productFields.dietaryTag,
+    isAvailable: productFields.isAvailable,
+    sortOrder: productFields.sortOrder,
+  })
+  .strict()
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: 'At least one product field must be provided',
+  });
+
 export const bankSubmissionBodySchema = z
   .object({
     requestedPlanCode: z.enum(['PREMIUM', 'PREMIUM_PLUS']),
