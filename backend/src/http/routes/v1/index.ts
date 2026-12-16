@@ -46,9 +46,9 @@ function createQrSvg(payload: string): string {
   code.addData(payload);
   code.make();
   return code.createSvgTag({
-    cellSize: 6,
-    margin: 24,
-    scalable: true,
+    cellSize: 8,
+    margin: 32,
+    scalable: false,
     alt: { text: 'AMAL digital menu QR code' },
   });
 }
