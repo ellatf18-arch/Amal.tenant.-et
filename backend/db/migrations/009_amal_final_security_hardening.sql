@@ -120,10 +120,8 @@ CREATE POLICY categories_public_menu_select ON public.product_categories
         AND deleted_at IS NULL
         AND EXISTS (
             SELECT 1
-            FROM public.businesses b
-            WHERE b.id = product_categories.business_id
-              AND b.is_published = TRUE
-              AND b.deleted_at IS NULL
+            FROM public.public_storefronts s
+            WHERE s.business_id = product_categories.business_id
         )
     );
 
@@ -133,12 +131,10 @@ CREATE POLICY products_public_menu_select ON public.products
         AND deleted_at IS NULL
         AND EXISTS (
             SELECT 1
-            FROM public.businesses b
+            FROM public.public_storefronts s
             JOIN public.product_categories c
-              ON c.business_id = b.id
-            WHERE b.id = products.business_id
-              AND b.is_published = TRUE
-              AND b.deleted_at IS NULL
+              ON c.business_id = s.business_id
+            WHERE s.business_id = products.business_id
               AND c.id = products.category_id
               AND c.is_visible = TRUE
               AND c.deleted_at IS NULL
@@ -151,15 +147,13 @@ CREATE POLICY media_public_menu_select ON public.product_media
         AND EXISTS (
             SELECT 1
             FROM public.products p
-            JOIN public.businesses b ON b.id = p.business_id
+            JOIN public.public_storefronts s ON s.business_id = p.business_id
             JOIN public.product_categories c
-              ON c.business_id = b.id AND c.id = p.category_id
+              ON c.business_id = s.business_id AND c.id = p.category_id
             WHERE p.id = product_media.product_id
               AND p.business_id = product_media.business_id
               AND p.is_available = TRUE
               AND p.deleted_at IS NULL
-              AND b.is_published = TRUE
-              AND b.deleted_at IS NULL
               AND c.is_visible = TRUE
               AND c.deleted_at IS NULL
         )
