@@ -163,3 +163,30 @@ Security catalog inspection also found RLS enabled but not forced on tenant tabl
 - Public web-menu JavaScript syntax is being added to CI.
 - No production deployment or Neon schema migration was performed.
 - Phase 4.2 database security approval remains blocked on real PostgreSQL evidence and schema compatibility.
+
+
+## 10. Migration source-code review — additional blockers (2026-12-17)
+
+A read-only review of the repository migrations 001–009 found additional reasons not to apply this migration chain to any existing database and not to approve Phase 4.2 yet.
+
+### Migration 007 is not additive or non-destructive
+
+Although its header describes it as additive, `007_amal_db_fk_precheck_and_runtime_role_hardening.sql` executes automatic `DELETE` statements against orphan products, product media, departments, and purchase orders, and `UPDATE` statements that set invalid employee/QR branch references to NULL. These changes can remove or alter business records. It must be rewritten as a report-only precheck plus explicit operator-reviewed remediation before it is eligible for any shared or production database. A clean empty database reduces the immediate data-loss risk but does not make this migration's behavior acceptable as a reusable release migration.
+
+### Migration 008 contradicts its least-privilege claim
+
+`008_amal_least_privilege_grants_and_precheck_report.sql` revokes the broad grants from migration 007, then grants SELECT/INSERT/UPDATE/DELETE on `users`, `auth_sessions`, and `password_reset_tokens` to `amal_app_runtime`. Those tables contain account credentials/session/reset-token security state and should not receive blanket runtime DML. The grant set needs to be split by operation and service boundary, with session issuance/revocation and password-reset consumption implemented through narrowly scoped server-controlled operations. The function and sequence privilege model also needs a complete inventory before approval.
+
+### Migration 009 leaves its diagnostic function owner-only
+
+`009_amal_final_security_hardening.sql` revokes execution of `amal_detect_inconsistent_records()` from PUBLIC and `amal_app_runtime`, then does not grant it to a dedicated admin/diagnostic role. Its internal platform-admin predicate does not itself grant SQL EXECUTE permission. Consequently, ordinary platform-admin application requests cannot call this function unless they connect as the function owner or another privileged role. Keep the function unavailable to the runtime role; if an admin diagnostic feature is required, expose a separately reviewed narrow execution path with a dedicated role and tests.
+
+### Required remediation gate
+
+1. Replace migration 007 cleanup with a non-mutating precheck/report; move any repair into a separately reviewed, explicit data migration with backup and row-count assertions.
+2. Replace migration 008 broad account/security-table grants with operation-specific grants and tests proving the runtime role cannot directly alter credential, session, reset-token, migration-history, or audit data outside approved paths.
+3. Define and test a deliberate diagnostic execution model for migration 009; do not grant broad function execution.
+4. Run the complete 001–009 chain against disposable PostgreSQL 16+ from an empty database, then run real two-tenant RLS, role-boundary, auth/session, reset-token, and privilege tests as the actual runtime role.
+5. Only after those gates pass should a clean Neon project be considered for migration. Existing Neon projects remain untouched.
+
+**Current decision:** database migration remains NO-GO. These findings are source-code review findings; no SQL was executed and no Neon database was modified.
