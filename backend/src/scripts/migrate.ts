@@ -7,8 +7,16 @@ import { runSafeMigrations } from '../db/migrator.js';
 
 async function main(): Promise<void> {
   const includeDevSeed = process.argv.includes('--include-dev-seed');
+  const migrationDatabaseUrl = process.env.MIGRATION_DATABASE_URL?.trim();
+  if (!migrationDatabaseUrl) {
+    throw new Error(
+      'MIGRATION_DATABASE_URL is required for schema changes. Do not run migrations with the application runtime DATABASE_URL.',
+    );
+  }
+
   const config = loadConfig({
     ...process.env,
+    DATABASE_URL: migrationDatabaseUrl,
     DB_REQUIRED: 'true',
   });
   const logger = createStructuredLogger(config.logLevel);
