@@ -1,5 +1,5 @@
 -- AMAL disposable PostgreSQL security smoke test.
--- Run only against an ephemeral CI database after applying migrations 001-009.
+-- Run only against an ephemeral CI database after applying migrations 001-010.
 BEGIN;
 
 INSERT INTO public.users (id, email, full_name)
@@ -80,6 +80,24 @@ BEGIN
 
   IF NOT has_column_privilege('amal_app_runtime', 'public.users', 'password_hash', 'UPDATE') THEN
     RAISE EXCEPTION 'Runtime role must be able to update password_hash for password reset';
+  END IF;
+
+  IF has_column_privilege('amal_app_runtime', 'public.users', 'email_verified_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must not rewrite existing email verification state';
+  END IF;
+
+  IF has_column_privilege('amal_app_runtime', 'public.auth_sessions', 'token_hash', 'UPDATE')
+     OR has_column_privilege('amal_app_runtime', 'public.auth_sessions', 'refresh_token_hash', 'UPDATE')
+     OR has_column_privilege('amal_app_runtime', 'public.auth_sessions', 'expires_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must not rewrite session credentials or extend session expiry';
+  END IF;
+
+  IF NOT has_column_privilege('amal_app_runtime', 'public.auth_sessions', 'revoked_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must retain permission to revoke its own sessions';
+  END IF;
+
+  IF NOT has_column_privilege('amal_app_runtime', 'public.password_reset_tokens', 'used_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must retain permission to consume password-reset tokens';
   END IF;
 
   IF has_table_privilege('amal_app_runtime', 'public.users', 'DELETE') THEN
