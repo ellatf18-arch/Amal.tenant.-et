@@ -62,7 +62,19 @@ export async function loadMigrationFiles(migrationsDir: string): Promise<Migrati
     });
   }
 
-  return files.sort((a, b) => a.version.localeCompare(b.version));
+  const sortedFiles = files.sort((a, b) => a.version.localeCompare(b.version));
+  const seenVersions = new Map<string, string>();
+  for (const file of sortedFiles) {
+    const previousFilename = seenVersions.get(file.version);
+    if (previousFilename) {
+      throw new Error(
+        `Duplicate migration version ${file.version}: "${previousFilename}" and "${file.filename}". Each migration version must be unique.`,
+      );
+    }
+    seenVersions.set(file.version, file.filename);
+  }
+
+  return sortedFiles;
 }
 
 export async function runSafeMigrations(
