@@ -5,6 +5,8 @@ on:
     paths:
       - "backend/**"
       - "web-menu/**"
+      - "web-owner/**"
+      - "deploy/**"
       - ".github/workflows/backend-ci.yml"
   push:
     branches:
@@ -13,6 +15,8 @@ on:
     paths:
       - "backend/**"
       - "web-menu/**"
+      - "web-owner/**"
+      - "deploy/**"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
@@ -90,6 +94,21 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file db/tests/postgres_security_smoke.sql
+
+      - name: Validate deployment configuration and build production images
+        working-directory: .
+        run: |
+          set -euo pipefail
+          cat > /tmp/amal-ci.env <<'EOF'
+          ACME_EMAIL=ci@example.invalid
+          DATABASE_URL=postgresql://amal_runtime:placeholder@127.0.0.1:5432/amal_ci?sslmode=require
+          MIGRATION_DATABASE_URL=postgresql://amal_migration:placeholder@127.0.0.1:5432/amal_ci?sslmode=require
+          JWT_ACCESS_SECRET=ci-only-placeholder-secret-at-least-32-characters
+          EOF
+          docker compose --env-file /tmp/amal-ci.env -f deploy/compose.yaml config --quiet
+          docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -e ACME_EMAIL=ci@example.invalid caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker build --file deploy/Dockerfile.backend --tag amal-backend:ci .
+          docker build --file deploy/Dockerfile.web --tag amal-web:ci .
 
       - name: Verify Node.js runtime pool against Neon validation (when configured)
         env:
