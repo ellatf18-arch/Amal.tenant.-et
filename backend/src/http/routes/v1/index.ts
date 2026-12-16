@@ -386,20 +386,24 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const body = parseWithSchema(googleAuthBodySchema, request.body, 'body');
     const googleProfile = await verifyGoogleIdToken(body.idToken, googleClientId);
 
-    let userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      'SELECT id, email, full_name, is_platform_admin FROM public.users WHERE email = $1 AND deleted_at IS NULL',
-      [googleProfile.email.toLowerCase().trim()],
+    const normalizedEmail = googleProfile.email.toLowerCase().trim();
+    const userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
+      'SELECT id, email, full_name, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
+      [normalizedEmail],
     );
 
     let user = userRes.rows[0];
     if (!user) {
-      const insertRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-        `INSERT INTO public.users (email, auth_provider, google_sub, full_name, email_verified_at)
-         VALUES ($1, 'GOOGLE', $2, $3, now())
-         RETURNING id, email, full_name, is_platform_admin`,
-        [googleProfile.email.toLowerCase().trim(), googleProfile.sub, googleProfile.name],
-      );
-      user = insertRes.rows[0];
+      const newUserId = crypto.randomUUID();
+      user = await deps.db.withNewUserTransaction(newUserId, async (client) => {
+        const insertRes = await client.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
+          `INSERT INTO public.users (id, email, auth_provider, google_sub, full_name, email_verified_at)
+           VALUES ($1, $2, 'GOOGLE', $3, $4, now())
+           RETURNING id, email, full_name, is_platform_admin`,
+          [newUserId, normalizedEmail, googleProfile.sub, googleProfile.name],
+        );
+        return insertRes.rows[0];
+      });
     }
 
     if (!user) {
@@ -422,10 +426,12 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     );
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
+    await deps.db.withUserTransaction(user.id, (client) =>
+      client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, user.id, tokenHash, expiresAt, request.ip],
+      ),
     );
 
     await deps.audit.record({
