@@ -3,7 +3,7 @@ import type { AppConfig } from '../config/env.js';
 import { ForbiddenError } from '../errors/appError.js';
 
 const ALLOWED_METHODS = 'GET, POST, PATCH, PUT, DELETE, OPTIONS';
-const ALLOWED_HEADERS = 'Content-Type, Authorization, X-Request-Id, Idempotency-Key';
+const ALLOWED_HEADERS = 'Content-Type, Authorization, X-Request-Id, X-AMAL-BUSINESS-ID, Idempotency-Key';
 
 export function registerCorsPolicy(app: FastifyInstance, config: AppConfig): void {
   const allowSet = new Set(config.corsAllowedOrigins);
