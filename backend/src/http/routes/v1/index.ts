@@ -460,25 +460,27 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const body = parseWithSchema(passwordResetRequestBodySchema, request.body, 'body');
     const email = body.email.toLowerCase().trim();
 
-    const userRes = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1 AND deleted_at IS NULL',
+    const userRes = await deps.db.query<{ id: string; email: string; is_platform_admin: boolean }>(
+      'SELECT id, email, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
       [email],
     );
 
     if (userRes.rowCount && userRes.rowCount > 0 && userRes.rows[0]) {
-      const userId = userRes.rows[0].id;
+      const user = userRes.rows[0];
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
       const expiresAt = new Date(Date.now() + 3600 * 1000);
 
-      await deps.db.query(
-        `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-        [userId, tokenHash, expiresAt],
+      await deps.db.withUserTransaction(user.id, (client) =>
+        client.query(
+          `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
+          [user.id, tokenHash, expiresAt],
+        ),
       );
 
       await deps.audit.record({
-        actorUserId: userId,
-        actorEmail: email,
+        actorUserId: user.id,
+        actorEmail: user.email,
         businessId: null,
         action: 'PASSWORD_RESET_REQUESTED',
         target: 'password_reset',
@@ -497,9 +499,13 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const body = parseWithSchema(passwordResetConfirmBodySchema, request.body, 'body');
     const tokenHash = crypto.createHash('sha256').update(body.token).digest('hex');
 
-    const tokenRes = await deps.db.query<{ id: string; user_id: string }>(
-      `SELECT id, user_id FROM public.password_reset_tokens
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`,
+    const tokenRes = await deps.db.query<{
+      id: string;
+      user_id: string;
+      email: string;
+      is_platform_admin: boolean;
+    }>(
+      'SELECT id, user_id, email, is_platform_admin FROM public.amal_auth_lookup_password_reset($1)',
       [tokenHash],
     );
 
@@ -512,7 +518,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
     // Atomically consume the reset token, change the password, and revoke sessions.
     // The conditional UPDATE prevents two concurrent requests from reusing one token.
-    await deps.db.withTransaction(async (client) => {
+    await deps.db.withUserTransaction(resetRecord.user_id, async (client) => {
       const consumed = await client.query<{ user_id: string }>(
         `UPDATE public.password_reset_tokens
          SET used_at = now()
@@ -546,7 +552,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
     await deps.audit.record({
       actorUserId: resetRecord.user_id,
-      actorEmail: 'system-reset@amal.et',
+      actorEmail: resetRecord.email,
       businessId: null,
       action: 'PASSWORD_RESET_COMPLETED',
       target: 'password_reset',
@@ -563,9 +569,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   app.post('/api/v1/auth/logout', { preHandler: [requireAuth] }, async (request) => {
     const principal = request.principal;
     if (principal && principal.sessionId) {
-      await deps.db.query(
-        'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1',
-        [principal.sessionId],
+      await deps.db.withUserTransaction(principal.userId, (client) =>
+        client.query(
+          'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2',
+          [principal.sessionId, principal.userId],
+        ),
       );
       await deps.audit.record({
         actorUserId: principal.userId,
