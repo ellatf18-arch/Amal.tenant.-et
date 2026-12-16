@@ -54,6 +54,15 @@ BEGIN
     RAISE EXCEPTION 'Runtime role must not delete user accounts';
   END IF;
 
+  IF has_table_privilege('amal_app_runtime', 'public.auth_sessions', 'DELETE')
+     OR has_table_privilege('amal_app_runtime', 'public.password_reset_tokens', 'DELETE') THEN
+    RAISE EXCEPTION 'Runtime role must not directly delete sessions or password-reset tokens';
+  END IF;
+
+  IF has_column_privilege('amal_app_runtime', 'public.users', 'deleted_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must not directly change the account deletion marker';
+  END IF;
+
   IF has_function_privilege('amal_app_runtime', 'public.amal_detect_inconsistent_records()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Runtime role must not execute privileged diagnostics';
   END IF;
