@@ -160,8 +160,15 @@
                   <option value="NON_FASTING">Non-fasting</option>
                 </select>
               </div>
+              <div>
+                <label for="product-available">Availability</label>
+                <select id="product-available">
+                  <option value="true">Available</option>
+                  <option value="false">Unavailable</option>
+                </select>
+              </div>
             </div>
-            <button class="button primary" type="submit">Add product</button>
+            <button id="product-submit" class="button primary" type="submit">Add product</button>
           </form>
           <ul id="product-list" class="item-list"></ul>
         </section>
@@ -172,6 +179,7 @@
           <p class="muted">Customers can open your public menu by scanning a QR code with their phone camera. No AMAL app or customer account is required.</p>
           <p id="publish-status" class="status-line">Not published yet.</p>
           <button id="publish-button" class="button primary" type="button">Publish menu</button>
+          <button id="load-qr-button" class="button secondary hidden" type="button">Load QR code</button>
           <div class="qr-area">
             <h3>Your menu QR code</h3>
             <p class="muted">Generate this after publishing. Print the SVG or place it on your counter.</p>
