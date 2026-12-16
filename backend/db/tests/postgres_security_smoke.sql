@@ -1,0 +1,108 @@
+-- AMAL disposable PostgreSQL security smoke test.
+-- Run only against an ephemeral CI database after applying migrations 001-009.
+BEGIN;
+
+INSERT INTO public.users (id, email, full_name)
+VALUES
+  ('10000000-0000-4000-8000-000000000001', 'tenant-a@example.test', 'Tenant A'),
+  ('10000000-0000-4000-8000-000000000002', 'tenant-b@example.test', 'Tenant B'),
+  ('10000000-0000-4000-8000-000000000003', 'tenant-a-staff@example.test', 'Tenant A Staff');
+
+INSERT INTO public.businesses
+  (id, owner_user_id, category_id, slug, name, address, phone)
+VALUES
+  ('20000000-0000-4000-8000-000000000001',
+   '10000000-0000-4000-8000-000000000001',
+   (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
+   'tenant-a-smoke', 'Tenant A Business', 'Jimma', '+251900000001'),
+  ('20000000-0000-4000-8000-000000000002',
+   '10000000-0000-4000-8000-000000000002',
+   (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
+   'tenant-b-smoke', 'Tenant B Business', 'Jimma', '+251900000002');
+
+INSERT INTO public.memberships (user_id, business_id, role_id, status)
+SELECT '10000000-0000-4000-8000-000000000001',
+       '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
+FROM public.roles WHERE code = 'OWNER';
+
+INSERT INTO public.memberships (user_id, business_id, role_id, status)
+SELECT '10000000-0000-4000-8000-000000000002',
+       '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
+FROM public.roles WHERE code = 'OWNER';
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles
+    WHERE rolname = 'amal_app_runtime'
+      AND NOT rolsuper AND NOT rolbypassrls AND NOT rolcreaterole AND NOT rolcreatedb
+  ) THEN
+    RAISE EXCEPTION 'Runtime role has unsafe PostgreSQL role attributes';
+  END IF;
+
+  IF NOT has_column_privilege('amal_app_runtime', 'public.users', 'is_platform_admin', 'UPDATE') = FALSE THEN
+    RAISE EXCEPTION 'Runtime role must not update users.is_platform_admin';
+  END IF;
+
+  IF NOT has_column_privilege('amal_app_runtime', 'public.users', 'password_hash', 'UPDATE') THEN
+    RAISE EXCEPTION 'Runtime role must be able to update password_hash for password reset';
+  END IF;
+
+  IF has_table_privilege('amal_app_runtime', 'public.users', 'DELETE') THEN
+    RAISE EXCEPTION 'Runtime role must not delete user accounts';
+  END IF;
+
+  IF has_function_privilege('amal_app_runtime', 'public.amal_detect_inconsistent_records()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Runtime role must not execute privileged diagnostics';
+  END IF;
+
+  IF NOT has_function_privilege('amal_app_runtime', 'public.amal_user_has_role(uuid,text[])', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Runtime role is missing the RLS role-check helper grant';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c
+    WHERE c.oid = 'public.businesses'::regclass
+      AND c.relrowsecurity AND c.relforcerowsecurity
+  ) THEN
+    RAISE EXCEPTION 'Businesses must have ENABLE and FORCE ROW LEVEL SECURITY';
+  END IF;
+END
+$$;
+
+SET LOCAL ROLE amal_app_runtime;
+SELECT pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000001', true);
+
+DO $$
+DECLARE
+  v_visible_businesses BIGINT;
+  v_affected BIGINT;
+BEGIN
+  SELECT count(*) INTO v_visible_businesses
+  FROM public.businesses
+  WHERE id IN (
+    '20000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000002'
+  );
+
+  IF v_visible_businesses <> 1 THEN
+    RAISE EXCEPTION 'Tenant A must see exactly its own business; saw %', v_visible_businesses;
+  END IF;
+
+  UPDATE public.businesses
+  SET name = 'CROSS_TENANT_WRITE_SHOULD_FAIL'
+  WHERE id = '20000000-0000-4000-8000-000000000002';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Tenant A modified Tenant B business';
+  END IF;
+
+  INSERT INTO public.memberships (user_id, business_id, role_id, status)
+  SELECT '10000000-0000-4000-8000-000000000003',
+         '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
+  FROM public.roles WHERE code = 'MENU_EDITOR';
+END
+$$;
+
+ROLLBACK;
