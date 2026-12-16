@@ -604,7 +604,15 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       values.push(businessId);
 
       const query = `UPDATE public.businesses SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *`;
-      const res = await deps.db.query(query, values);
+      const principal = request.principal;
+      if (!principal) {
+        throw new AuthenticationError('Authenticated principal required');
+      }
+      const res = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(query, values),
+        businessId,
+      );
 
       await deps.audit.record({
         actorUserId: request.principal?.userId ?? null,
