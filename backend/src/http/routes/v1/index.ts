@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { qrcode } from '../../../vendor/qrcode-generator.js';
+import { createQrCode } from '../../../vendor/qrcode-generator.js';
 import type { FastifyInstance } from 'fastify';
 import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ServiceUnavailableError, ValidationError } from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
@@ -42,7 +42,7 @@ export interface V1RouteDependencies {
 }
 
 function createQrSvg(payload: string): string {
-  const code = qrcode(0, 'M');
+  const code = createQrCode(0, 'M');
   code.addData(payload);
   code.make();
   return code.createSvgTag({
