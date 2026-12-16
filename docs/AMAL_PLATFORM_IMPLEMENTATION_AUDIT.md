@@ -302,3 +302,24 @@ Further hardening now applies the runtime-role boundary to every application dat
 - On Neon PostgreSQL 18 validation branch `migration-validation-3`, the temporary login probe's direct SELECT grants were revoked. It has zero direct table grants and inherits runtime permissions only from `amal_app_runtime`; it remains `NOBYPASSRLS`, non-superuser, non-CREATEDB, non-CREATEROLE, and non-replication. Public storefront/catalog and auth lookup queries continued to work through runtime grants. Live checks also passed for tenant-scoped session operations and audit actor/tenant boundaries.
 
 **Remaining release gates:** full Node backend-to-Neon integration using a production-equivalent runtime login role; support-grant and platform-admin workflows; connection-pool context-isolation tests; and password-reset delivery integration. Phase 4.2 remains NO-GO until those pass. No merge or deployment has occurred.
+
+
+## 15. Real Node.js-to-Neon runtime integration gate (2026-12-17)
+
+Added an opt-in integration test at `backend/test/neon-runtime.integration.test.ts` and a GitHub Actions step.
+
+The integration test uses the actual `pg` driver and `PostgresDatabasePool` against the configured Neon runtime login. It verifies:
+
+1. The live backend connection passes the pool's database-role health check.
+2. Two simultaneous transactions on a two-connection pool keep distinct transaction-local user identities.
+3. The business context remains empty when not requested.
+4. Transaction-local user/business GUCs are cleared before a pooled connection is reused.
+5. The active database role is the same as the login role and passes the privileged-role checks.
+
+The workflow runs this test only when the repository Actions secret `AMAL_NEON_RUNTIME_DATABASE_URL` is configured. It does not need or accept a migration-owner connection string. Configure that secret with a dedicated login role that inherits `amal_app_runtime`, has no direct grants, and has no superuser, BYPASSRLS, CREATEDB, CREATEROLE, or REPLICATION attributes. Do not use the Neon owner or a migration URL.
+
+Without that secret, the workflow clearly reports the live integration step as skipped; local PostgreSQL migrations and smoke tests still run. This is an explicit remaining gate, not a claimed pass.
+
+The runtime guard was also tightened: it rejects a session that has membership in any elevated PostgreSQL role (including indirect membership) and rejects a connection where `current_user` differs from `session_user`. Unit tests cover both conditions.
+
+**Release status:** the actual Node-to-Neon test is implemented but not yet executed against Neon because no secure runtime connection secret is configured in GitHub Actions. Phase 4.2 remains NO-GO until that live test and the remaining support/admin, full request-path, and reset-delivery tests pass.
