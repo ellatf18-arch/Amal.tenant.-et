@@ -116,12 +116,64 @@ export class PostgresDatabasePool implements DatabasePool {
     const start = performance.now();
     try {
       await this.pool.query('SELECT 1 AS ok');
+      const roleResult = await this.pool.query<{
+        current_role_is_superuser: boolean;
+        current_role_bypasses_rls: boolean;
+        current_role_can_create_database: boolean;
+        current_role_can_create_role: boolean;
+        current_role_can_replicate: boolean;
+        session_role_is_superuser: boolean;
+        session_role_bypasses_rls: boolean;
+        session_role_can_create_database: boolean;
+        session_role_can_create_role: boolean;
+        session_role_can_replicate: boolean;
+      }>(`
+        SELECT
+          current_role_meta.rolsuper AS current_role_is_superuser,
+          current_role_meta.rolbypassrls AS current_role_bypasses_rls,
+          current_role_meta.rolcreatedb AS current_role_can_create_database,
+          current_role_meta.rolcreaterole AS current_role_can_create_role,
+          current_role_meta.rolreplication AS current_role_can_replicate,
+          session_role_meta.rolsuper AS session_role_is_superuser,
+          session_role_meta.rolbypassrls AS session_role_bypasses_rls,
+          session_role_meta.rolcreatedb AS session_role_can_create_database,
+          session_role_meta.rolcreaterole AS session_role_can_create_role,
+          session_role_meta.rolreplication AS session_role_can_replicate
+        FROM pg_catalog.pg_roles AS current_role_meta
+        JOIN pg_catalog.pg_roles AS session_role_meta
+          ON session_role_meta.rolname = session_user
+        WHERE current_role_meta.rolname = current_user
+      `);
+      const role = roleResult.rows[0];
+      const unsafeRole =
+        !role ||
+        role.current_role_is_superuser ||
+        role.current_role_bypasses_rls ||
+        role.current_role_can_create_database ||
+        role.current_role_can_create_role ||
+        role.current_role_can_replicate ||
+        role.session_role_is_superuser ||
+        role.session_role_bypasses_rls ||
+        role.session_role_can_create_database ||
+        role.session_role_can_create_role ||
+        role.session_role_can_replicate;
+
+      if (unsafeRole) {
+        return {
+          status: 'unreachable',
+          configured: true,
+          required: this.required,
+          latencyMs: Math.round((performance.now() - start) * 100) / 100,
+          detail: 'PostgreSQL connection role is privileged or does not enforce row-level security',
+        };
+      }
+
       return {
         status: 'connected',
         configured: true,
         required: this.required,
         latencyMs: Math.round((performance.now() - start) * 100) / 100,
-        detail: 'PostgreSQL connection healthy',
+        detail: 'PostgreSQL connection healthy with tenant-safe role',
       };
     } catch (err) {
       const safeMsg = err instanceof Error ? sanitizeLogText(err.message) : 'Connection failed';
