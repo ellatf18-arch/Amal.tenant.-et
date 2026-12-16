@@ -233,6 +233,21 @@ BEGIN
       NULL;
   END;
 
+  BEGIN
+    INSERT INTO public.audit_logs (actor_user_id, actor_email, business_id, action, target)
+    VALUES (
+      '10000000-0000-4000-8000-000000000001',
+      'forged-email@example.test',
+      '20000000-0000-4000-8000-000000000001',
+      'SMOKE_TEST',
+      'forged_actor_email'
+    );
+    RAISE EXCEPTION 'Tenant A forged the actor email in an audit event';
+  EXCEPTION
+    WHEN insufficient_privilege THEN
+      NULL;
+  END;
+
   SELECT count(*) INTO v_visible_categories
   FROM public.product_categories
   WHERE id IN (
