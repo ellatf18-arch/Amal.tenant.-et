@@ -27,6 +27,29 @@ VALUES
   ('30000000-0000-4000-8000-000000000002',
    '20000000-0000-4000-8000-000000000002', 'Tenant B Menu');
 
+INSERT INTO public.products
+  (id, business_id, category_id, name_en, price_etb_cents)
+VALUES
+  ('40000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000001',
+   '30000000-0000-4000-8000-000000000001', 'Tenant A Product', 12500),
+  ('40000000-0000-4000-8000-000000000002',
+   '20000000-0000-4000-8000-000000000002',
+   '30000000-0000-4000-8000-000000000002', 'Tenant B Product', 15000);
+
+INSERT INTO public.product_media
+  (business_id, product_id, media_type, storage_key, cdn_url, mime_type, file_size_bytes, is_primary)
+VALUES
+  ('20000000-0000-4000-8000-000000000001',
+   '40000000-0000-4000-8000-000000000001',
+   'MAIN_IMAGE', 'tenant-a/main.jpg', 'https://cdn.example.test/a.jpg', 'image/jpeg', 1024, TRUE),
+  ('20000000-0000-4000-8000-000000000002',
+   '40000000-0000-4000-8000-000000000002',
+   'MAIN_IMAGE', 'tenant-b/main.jpg', 'https://cdn.example.test/b.jpg', 'image/jpeg', 1024, TRUE);
+
+INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at)
+VALUES ('10000000-0000-4000-8000-000000000001', 'smoke-reset-token-hash', now() + interval '1 hour');
+
 INSERT INTO public.memberships (user_id, business_id, role_id, status)
 SELECT '10000000-0000-4000-8000-000000000002',
        '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
@@ -82,6 +105,68 @@ END
 $$;
 
 SET LOCAL ROLE amal_app_runtime;
+SELECT pg_catalog.set_config('app.current_user_id', '', true);
+SELECT pg_catalog.set_config('app.current_business_id', '', true);
+
+DO $
+DECLARE
+  v_businesses BIGINT;
+  v_categories BIGINT;
+  v_products BIGINT;
+  v_media BIGINT;
+  v_auth_lookup BIGINT;
+  v_reset_lookup BIGINT;
+BEGIN
+  SELECT count(*) INTO v_businesses
+  FROM public.businesses
+  WHERE id IN (
+    '20000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000002'
+  );
+  SELECT count(*) INTO v_categories
+  FROM public.product_categories
+  WHERE id IN (
+    '30000000-0000-4000-8000-000000000001',
+    '30000000-0000-4000-8000-000000000002'
+  );
+  SELECT count(*) INTO v_products
+  FROM public.products
+  WHERE id IN (
+    '40000000-0000-4000-8000-000000000001',
+    '40000000-0000-4000-8000-000000000002'
+  );
+  SELECT count(*) INTO v_media
+  FROM public.product_media
+  WHERE product_id IN (
+    '40000000-0000-4000-8000-000000000001',
+    '40000000-0000-4000-8000-000000000002'
+  );
+
+  IF v_businesses <> 2 OR v_categories <> 2 OR v_products <> 2 OR v_media <> 2 THEN
+    RAISE EXCEPTION 'Published public menu rows should be visible to unauthenticated runtime context: businesses %, categories %, products %, media %',
+      v_businesses, v_categories, v_products, v_media;
+  END IF;
+
+  SELECT count(*) INTO v_auth_lookup
+  FROM public.amal_auth_lookup_user_by_email('tenant-a@example.test');
+  IF v_auth_lookup <> 1 THEN
+    RAISE EXCEPTION 'Narrow authentication lookup function did not find exact email';
+  END IF;
+
+  SELECT count(*) INTO v_reset_lookup
+  FROM public.amal_auth_lookup_password_reset('smoke-reset-token-hash');
+  IF v_reset_lookup <> 1 THEN
+    RAISE EXCEPTION 'Narrow password-reset lookup function did not find valid token';
+  END IF;
+
+  -- Self-registration may insert only the server-generated ID matching GUC.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000004', true);
+  INSERT INTO public.users (id, email, full_name)
+  VALUES ('10000000-0000-4000-8000-000000000004', 'new-user@example.test', 'New User');
+  PERFORM pg_catalog.set_config('app.current_user_id', '', true);
+END
+$;
+
 SELECT pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000001', true);
 
 DO $$
