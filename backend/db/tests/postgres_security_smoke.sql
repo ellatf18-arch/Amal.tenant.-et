@@ -463,14 +463,14 @@ BEGIN
 
   -- The approved support agent can read only the granted business and its menu.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
-  SELECT count(*) INTO v_businesses
+  SELECT count(*) INTO v_visible_businesses
   FROM public.businesses
   WHERE id IN (
     '20000000-0000-4000-8000-000000000001',
     '20000000-0000-4000-8000-000000000002'
   );
-  IF v_businesses <> 1 THEN
-    RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_businesses;
+  IF v_visible_businesses <> 1 THEN
+    RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_visible_businesses;
   END IF;
 
   SELECT count(*) INTO v_products
@@ -493,10 +493,10 @@ BEGIN
 
   -- An expired support grant must not expose the business.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000007', true);
-  SELECT count(*) INTO v_businesses
+  SELECT count(*) INTO v_visible_businesses
   FROM public.businesses
   WHERE id = '20000000-0000-4000-8000-000000000001';
-  IF v_businesses <> 0 THEN
+  IF v_visible_businesses <> 0 THEN
     RAISE EXCEPTION 'Expired support grant still exposes tenant business';
   END IF;
 END
