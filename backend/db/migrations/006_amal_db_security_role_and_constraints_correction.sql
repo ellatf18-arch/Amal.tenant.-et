@@ -38,7 +38,7 @@ DROP POLICY IF EXISTS expenses_delete ON public.expenses;
 -- =========================================================================
 
 -- Helper to check if current user holds specific business role code(s)
-CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, allowed_role_codes TEXT[]) RETURNS BOOLEAN AS $$$
+CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, allowed_role_codes TEXT[]) RETURNS BOOLEAN AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.memberships m
@@ -52,14 +52,14 @@ $$ LANGUAGE SQL STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public;
 
 -- Harden role/owner predicates used by RLS and explicitly scope function execution.
-CREATE OR REPLACE FUNCTION public.amal_is_business_owner(target_business_id UUID) RETURNS BOOLEAN AS $
+CREATE OR REPLACE FUNCTION public.amal_is_business_owner(target_business_id UUID) RETURNS BOOLEAN AS $$
     SELECT EXISTS (
         SELECT 1
         FROM public.businesses b
         WHERE b.id = target_business_id
           AND b.owner_user_id = public.amal_current_user_id()
     );
-$ LANGUAGE SQL STABLE SECURITY DEFINER
+$$ LANGUAGE SQL STABLE SECURITY DEFINER
 SET search_path = pg_catalog, public;
 
 REVOKE ALL ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) FROM PUBLIC;
