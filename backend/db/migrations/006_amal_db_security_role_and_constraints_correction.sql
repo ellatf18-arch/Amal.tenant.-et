@@ -246,7 +246,7 @@ BEGIN
             USING HINT = 'Run a reviewed read-only inconsistency report, back up the database, and approve any row-level repair separately before retrying this migration.';
     END IF;
 END
-$;
+$$;
 
 ALTER TABLE public.products DROP CONSTRAINT IF EXISTS fk_products_category_tenant;
 ALTER TABLE public.products ADD CONSTRAINT fk_products_category_tenant
