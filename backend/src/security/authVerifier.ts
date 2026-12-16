@@ -398,16 +398,28 @@ export class PostgresTenantMembershipResolver implements TenantMembershipResolve
     principal: AuthenticatedPrincipal,
     requestedBusinessId?: string,
   ): Promise<TenantContext | null> {
+    // Platform-admin identity was already verified against the live users table
+    // during token verification. Do not accidentally downgrade it to a tenant role.
+    if (principal.isPlatformAdmin && !requestedBusinessId) {
+      return {
+        businessId: '00000000-0000-0000-0000-000000000000',
+        organizationId: null,
+        role: 'PLATFORM_ADMIN',
+        membershipStatus: 'ACTIVE',
+      };
+    }
+
     const query = requestedBusinessId
-      ? `SELECT m.business_id, m.organization_id, r.code AS role_code, m.status 
-         FROM public.memberships m 
-         JOIN public.roles r ON r.id = m.role_id 
+      ? `SELECT m.business_id, m.organization_id, r.code AS role_code, m.status
+         FROM public.memberships m
+         JOIN public.roles r ON r.id = m.role_id
          WHERE m.user_id = $1 AND m.business_id = $2 AND m.status = 'ACTIVE'`
-      : `SELECT m.business_id, m.organization_id, r.code AS role_code, m.status 
-         FROM public.memberships m 
-         JOIN public.roles r ON r.id = m.role_id 
-         WHERE m.user_id = $1 AND m.status = 'ACTIVE' 
-         LIMIT 1`;
+      : `SELECT m.business_id, m.organization_id, r.code AS role_code, m.status
+         FROM public.memberships m
+         JOIN public.roles r ON r.id = m.role_id
+         WHERE m.user_id = $1 AND m.status = 'ACTIVE'
+         ORDER BY m.business_id
+         LIMIT 2`;
 
     const params = requestedBusinessId ? [principal.userId, requestedBusinessId] : [principal.userId];
     return this.db.withUserTransaction(principal.userId, async (client) => {
@@ -418,7 +430,14 @@ export class PostgresTenantMembershipResolver implements TenantMembershipResolve
         status: string;
       }>(query, params);
 
-      if (res.rowCount === 0 || !res.rows[0]) {
+      // Never choose an arbitrary tenant. A user with several active memberships
+      // must select one explicitly using X-AMAL-BUSINESS-ID; that ID is still
+      // checked against the user's ACTIVE membership by the query above.
+      if (!requestedBusinessId && res.rows.length > 1) {
+        throw new ForbiddenError('Business selection required. Send X-AMAL-BUSINESS-ID for an active business workspace.');
+      }
+
+      if (res.rows.length === 0 || !res.rows[0]) {
         if (principal.isPlatformAdmin) {
           return {
             businessId: requestedBusinessId ?? '00000000-0000-0000-0000-000000000000',
