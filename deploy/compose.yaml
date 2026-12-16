@@ -57,6 +57,7 @@ services:
       NODE_ENV: production
       DB_REQUIRED: "true"
       DB_SSL_MODE: require
+      CORS_ALLOWED_ORIGINS: https://amal.et
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL in deploy/.env.production}
       # The migrator validates the shared production config but never issues tokens.
       JWT_ACCESS_SECRET: migration-process-only-placeholder-not-used-for-authentication
