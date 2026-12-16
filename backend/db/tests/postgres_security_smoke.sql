@@ -455,10 +455,10 @@ BEGIN
       NULL;
   END;
   -- Real runtime registration: self-insert, business creation and initial OWNER membership.
-  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000004', true);
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000008', true);
   INSERT INTO public.users (id, email, password_hash, full_name, auth_provider)
   VALUES (
-    '10000000-0000-4000-8000-000000000004',
+    '10000000-0000-4000-8000-000000000008',
     'new-owner@example.test',
     'smoke-password-hash',
     'New Owner',
@@ -469,7 +469,7 @@ BEGIN
     (id, owner_user_id, category_id, slug, name, city, address, phone, is_published)
   SELECT
     '20000000-0000-4000-8000-000000000003',
-    '10000000-0000-4000-8000-000000000004',
+    '10000000-0000-4000-8000-000000000008',
     id,
     'new-owner-smoke',
     'New Owner Business',
@@ -486,7 +486,7 @@ BEGIN
 
   INSERT INTO public.memberships (user_id, business_id, role_id, status)
   SELECT
-    '10000000-0000-4000-8000-000000000004',
+    '10000000-0000-4000-8000-000000000008',
     '20000000-0000-4000-8000-000000000003',
     id,
     'ACTIVE'
@@ -500,7 +500,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM public.businesses
     WHERE id = '20000000-0000-4000-8000-000000000003'
-      AND owner_user_id = '10000000-0000-4000-8000-000000000004'
+      AND owner_user_id = '10000000-0000-4000-8000-000000000008'
       AND is_published = FALSE
   ) THEN
     RAISE EXCEPTION 'New business owner cannot read their unpublished business';
