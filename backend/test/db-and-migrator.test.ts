@@ -171,6 +171,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
       '008_amal_least_privilege_grants_and_precheck_report.sql',
       '009_amal_final_security_hardening.sql',
       '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
     ],
   );
   assert.equal(files[2]?.isDevSeed, true);
@@ -229,6 +230,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
     '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
   ]);
   assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
 
@@ -249,6 +251,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
     '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
   ]);
 
   // Refuses modified migration checksum instead of resetting schema
