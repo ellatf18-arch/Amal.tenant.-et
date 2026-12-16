@@ -425,6 +425,65 @@ BEGIN
     WHEN insufficient_privilege THEN
       NULL;
   END;
+  -- Real runtime registration: self-insert, business creation and initial OWNER membership.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000004', true);
+  INSERT INTO public.users (id, email, password_hash, full_name, auth_provider)
+  VALUES (
+    '10000000-0000-4000-8000-000000000004',
+    'new-owner@example.test',
+    'smoke-password-hash',
+    'New Owner',
+    'EMAIL'
+  );
+
+  INSERT INTO public.businesses
+    (id, owner_user_id, category_id, slug, name, city, address, phone, is_published)
+  SELECT
+    '20000000-0000-4000-8000-000000000003',
+    '10000000-0000-4000-8000-000000000004',
+    id,
+    'new-owner-smoke',
+    'New Owner Business',
+    'Jimma',
+    'Jimma, Oromia',
+    '+251911000004',
+    FALSE
+  FROM public.business_categories
+  WHERE code = 'RESTAURANT';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'New owner could not create their first business';
+  END IF;
+
+  INSERT INTO public.memberships (user_id, business_id, role_id, status)
+  SELECT
+    '10000000-0000-4000-8000-000000000004',
+    '20000000-0000-4000-8000-000000000003',
+    id,
+    'ACTIVE'
+  FROM public.roles
+  WHERE code = 'OWNER' AND scope_type = 'BUSINESS';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'New business owner could not create initial OWNER membership';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.businesses
+    WHERE id = '20000000-0000-4000-8000-000000000003'
+      AND owner_user_id = '10000000-0000-4000-8000-000000000004'
+      AND is_published = FALSE
+  ) THEN
+    RAISE EXCEPTION 'New business owner cannot read their unpublished business';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.public_storefronts
+    WHERE business_id = '20000000-0000-4000-8000-000000000003'
+  ) THEN
+    RAISE EXCEPTION 'Unpublished business leaked into public storefront view';
+  END IF;
+
   -- A support agent cannot approve their own request.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
   UPDATE public.support_requests
