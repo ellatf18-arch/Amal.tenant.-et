@@ -40,7 +40,7 @@ BEGIN
     RAISE EXCEPTION 'Runtime role has unsafe PostgreSQL role attributes';
   END IF;
 
-  IF NOT has_column_privilege('amal_app_runtime', 'public.users', 'is_platform_admin', 'UPDATE') = FALSE THEN
+  IF has_column_privilege('amal_app_runtime', 'public.users', 'is_platform_admin', 'UPDATE') THEN
     RAISE EXCEPTION 'Runtime role must not update users.is_platform_admin';
   END IF;
 
