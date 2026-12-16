@@ -338,3 +338,19 @@ A follow-up grant audit initially appeared to show missing account-table DML bec
 The role continues to have no table-wide INSERT/UPDATE/DELETE grant on those account tables, and no direct table grants on the temporary login probe. This preserves operation-scoped least privilege.
 
 Latest GitHub Actions run `49915459302` for commit `c30047c4` passed: JavaScript syntax check, TypeScript typecheck, backend tests, PostgreSQL 16 migrations 001–009, and the PostgreSQL tenant-isolation/security smoke test. The optional real Node-to-Neon integration step is present; it only executes when the repository secret `AMAL_NEON_RUNTIME_DATABASE_URL` is configured. Its execution against Neon is still a release gate, not a claimed pass.
+
+
+## 17. Authentication column-grant tightening (migration 010)
+
+A source-to-grant comparison found two unnecessary runtime update permissions:
+
+- `users.email_verified_at` was updatable by the runtime role even though no current API route updates it. This could let an application path mark an existing account as verified without the provider's verification flow.
+- `auth_sessions.token_hash`, `refresh_token_hash`, and `expires_at` were updatable although the current API only needs to revoke sessions. Unnecessary access could permit credential replacement or session lifetime extension.
+
+Added additive migration `010_tighten_auth_column_update_grants.sql` to revoke those update privileges while retaining:
+- `users.password_hash` / `updated_at` updates for password reset;
+- `auth_sessions.revoked_at` updates for logout and password-reset revocation;
+- `password_reset_tokens.used_at` updates for single-use token consumption;
+- the required insert-column grants for registration, Google sign-in and session/token issuance.
+
+The PostgreSQL smoke test now asserts both the denied and retained column privileges. The migration ledger unit test includes migration 010. CI is running against this change; Neon validation-branch application and privilege re-check remain pending.
