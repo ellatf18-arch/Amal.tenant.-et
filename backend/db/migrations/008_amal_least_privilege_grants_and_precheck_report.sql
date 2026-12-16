@@ -13,13 +13,13 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM amal_app_runtime;
 -- Account identity: use column-level writes so the runtime role cannot
 -- promote users, clear deletion markers, or rewrite session/reset ownership.
 GRANT SELECT ON public.users, public.auth_sessions, public.password_reset_tokens TO amal_app_runtime;
-GRANT INSERT (email, password_hash, auth_provider, google_sub, full_name, phone, preferred_language)
+GRANT INSERT (id, email, password_hash, auth_provider, google_sub, full_name, phone, preferred_language, email_verified_at)
     ON public.users TO amal_app_runtime;
 GRANT UPDATE (password_hash, full_name, phone, preferred_language, email_verified_at, updated_at)
     ON public.users TO amal_app_runtime;
 
 -- Sessions are issued/revoked by server code; no direct DELETE or ownership change.
-GRANT INSERT (user_id, token_hash, refresh_token_hash, device_label, source_ip, expires_at)
+GRANT INSERT (id, user_id, token_hash, refresh_token_hash, device_label, source_ip, expires_at)
     ON public.auth_sessions TO amal_app_runtime;
 GRANT UPDATE (token_hash, refresh_token_hash, expires_at, revoked_at)
     ON public.auth_sessions TO amal_app_runtime;
