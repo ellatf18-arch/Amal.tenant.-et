@@ -40,26 +40,4 @@ GRANT USAGE ON SCHEMA public TO amal_app_runtime;
 -- Do not grant blanket table privileges or broad default privileges here.
 -- Migration 008 owns the explicit, table-by-table runtime privilege matrix.
 
--- =========================================================================
--- 2. OPTIONAL CONNECTION-CONTEXT DIAGNOSTIC
--- =========================================================================
--- This reports connection metadata only. It is not an authentication or
--- authorization primitive; app.* GUC values are caller-controlled unless
--- established by a trusted server-side transaction boundary.
-CREATE OR REPLACE FUNCTION public.amal_runtime_security_context()
-RETURNS TABLE (
-    db_current_user TEXT,
-    db_session_user TEXT,
-    app_user_id TEXT,
-    app_business_id TEXT
-) AS $$
-    SELECT
-        current_user::TEXT,
-        session_user::TEXT,
-        NULLIF(current_setting('app.current_user_id', true), '')::TEXT,
-        NULLIF(current_setting('app.current_business_id', true), '')::TEXT;
-$$ LANGUAGE SQL STABLE
-SET search_path = pg_catalog, public;
-
-REVOKE ALL ON FUNCTION public.amal_runtime_security_context() FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.amal_runtime_security_context() FROM amal_app_runtime;
+-- No diagnostic function is created here. Connection GUCs are not identity proof.
