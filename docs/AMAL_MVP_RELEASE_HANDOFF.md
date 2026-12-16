@@ -90,3 +90,8 @@ The follow-up audit classified both as full commit SHAs, with zero unresolved re
 ## Validation branch observation
 
 A read-only check of `amal-clean-validation / migration-validation-3` confirmed the runtime login role and the one-primary-QR partial unique index. Its `public.schema_migrations` table currently has no rows. Therefore, this branch is not evidence that the Node migration runner has recorded migrations 001–011 there. Do not run the migration runner against this existing schema blindly; use a fresh empty validation branch for a complete migration-runner rehearsal.
+
+
+## Latest CI confirmation
+
+GitHub Actions run `49921953734` (run #285, pull-request event for the latest handoff commit `904c0a62e482461bcc048882d8613dd298a33c2b`) completed successfully. The backend typecheck/tests, public menu and owner portal JavaScript checks, disposable PostgreSQL 16 migration run, and PostgreSQL tenant/security smoke tests all passed. The optional live Neon runtime test step completed successfully as a workflow step but did not execute its integration assertions because `AMAL_NEON_RUNTIME_DATABASE_URL` is still absent; this run does not establish live Node-to-Neon connectivity.
