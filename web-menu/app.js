@@ -88,7 +88,7 @@ function normalizeApiStorefront(payload, lang) {
 async function loadStorefront() {
   const slug = slugFromLocation();
   document.getElementById("canonical-url").textContent = `https://amal.et/m/${slug}`;
-  const apiBase = String(window.AMAL_API_BASE || "").replace(/\\/$/, "");
+  const apiBase = String(window.AMAL_API_BASE || "").replace(/\/$/, "");
   if (apiBase) {
     try {
       const res = await fetch(`${apiBase}/api/v1/public/m/${encodeURIComponent(slug)}?lang=${state.lang}`, {
