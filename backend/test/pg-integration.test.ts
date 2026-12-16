@@ -18,10 +18,29 @@ test('PostgreSQL Real Integration Test Harness (AMAL Phase 4.2)', async (t) => {
   try {
     const client = await pool.connect();
     try {
-      // 1. Verify connection identity and runtime role privileges
-      const roleRes = await client.query('SELECT current_user::TEXT AS current_user, session_user::TEXT AS session_user');
+      // 1. Verify both effective and original login roles are non-privileged.
+      const roleRes = await client.query(`
+        SELECT
+          current_user::TEXT AS current_user,
+          session_user::TEXT AS session_user,
+          current_role_meta.rolsuper AS current_is_superuser,
+          current_role_meta.rolbypassrls AS current_bypasses_rls,
+          session_role_meta.rolsuper AS session_is_superuser,
+          session_role_meta.rolbypassrls AS session_bypasses_rls
+        FROM pg_catalog.pg_roles AS current_role_meta
+        JOIN pg_catalog.pg_roles AS session_role_meta
+          ON session_role_meta.rolname = session_user
+        WHERE current_role_meta.rolname = current_user
+      `);
       assert.ok(roleRes.rows[0]);
-      console.log('Connected PostgreSQL Runtime Role:', roleRes.rows[0]);
+      assert.equal(roleRes.rows[0].current_is_superuser, false);
+      assert.equal(roleRes.rows[0].current_bypasses_rls, false);
+      assert.equal(roleRes.rows[0].session_is_superuser, false);
+      assert.equal(roleRes.rows[0].session_bypasses_rls, false);
+      console.log('Connected PostgreSQL tenant-safe role:', {
+        current_user: roleRes.rows[0].current_user,
+        session_user: roleRes.rows[0].session_user,
+      });
 
       // 2. Verify RLS table enforcement
       const rlsRes = await client.query(`

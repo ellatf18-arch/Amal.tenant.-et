@@ -129,13 +129,21 @@ export function verifyJwtToken(
   if (!payload.aud || payload.aud !== expectedAudience) {
     throw new AuthenticationError('Invalid or missing JWT claim: aud');
   }
-  if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
-    throw new AuthenticationError('Missing or invalid JWT claims: iat and exp must be numeric numbers');
+  if (typeof payload.email !== 'string' || payload.email.length === 0) {
+    throw new AuthenticationError('Missing or invalid JWT claim: email');
+  }
+  if (typeof payload.isPlatformAdmin !== 'boolean') {
+    throw new AuthenticationError('Missing or invalid JWT claim: isPlatformAdmin');
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) ||
+      typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+    throw new AuthenticationError('Missing or invalid JWT claims: iat and exp must be finite numbers');
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp < now) {
-    throw new AuthenticationError('Expired JWT token');
+  const clockSkewSeconds = 30;
+  if (payload.iat > now + clockSkewSeconds || payload.exp <= now - clockSkewSeconds || payload.exp <= payload.iat) {
+    throw new AuthenticationError('JWT token issue time or expiration is invalid');
   }
 
   return payload;
@@ -145,7 +153,69 @@ export function verifyJwtToken(
  * Verifies a Google ID token (JWT issued by Google OAuth2 / Identity Services).
  * Fails closed if Google Client ID or token verification fails.
  */
-export async function verifyGoogleIdToken(idToken: string, expectedClientId?: string): Promise<{ sub: string; email: string; name: string }> {
+interface GoogleJwk {
+  kid: string;
+  kty: string;
+  alg?: string;
+  use?: string;
+  n: string;
+  e: string;
+}
+
+interface GoogleJwksResponse {
+  keys: GoogleJwk[];
+}
+
+let googleJwksCache: { keys: GoogleJwk[]; expiresAt: number } | null = null;
+
+async function getGoogleSigningKeys(forceRefresh = false): Promise<GoogleJwk[]> {
+  const now = Date.now();
+  if (!forceRefresh && googleJwksCache && googleJwksCache.expiresAt > now) {
+    return googleJwksCache.keys;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('https://www.googleapis.com/oauth2/v3/certs', {
+      method: 'GET',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    throw new ServiceUnavailableError('Google token verification service is temporarily unavailable');
+  }
+
+  if (!response.ok) {
+    throw new ServiceUnavailableError('Google signing keys could not be retrieved');
+  }
+
+  let body: GoogleJwksResponse;
+  try {
+    body = await response.json() as GoogleJwksResponse;
+  } catch {
+    throw new ServiceUnavailableError('Google signing keys response was invalid');
+  }
+
+  if (!Array.isArray(body.keys) || body.keys.length === 0) {
+    throw new ServiceUnavailableError('Google signing keys response contained no keys');
+  }
+
+  const cacheControl = response.headers.get('cache-control') ?? '';
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
+  const maxAgeSeconds = maxAgeMatch?.[1] ? Number(maxAgeMatch[1]) : 300;
+  const ttlMs = Math.min(Math.max(maxAgeSeconds, 60), 3_600) * 1_000;
+  googleJwksCache = { keys: body.keys, expiresAt: now + ttlMs };
+  return body.keys;
+}
+
+/**
+ * Verifies Google's ID token signature and OIDC claims against Google's rotating JWKS.
+ * Never trust decoded JWT claims until the RS256 signature has been verified.
+ */
+export async function verifyGoogleIdToken(
+  idToken: string,
+  expectedClientId?: string,
+): Promise<{ sub: string; email: string; name: string }> {
   if (!idToken || typeof idToken !== 'string') {
     throw new AuthenticationError('Google ID token is required');
   }
@@ -154,45 +224,103 @@ export async function verifyGoogleIdToken(idToken: string, expectedClientId?: st
   }
 
   const parts = idToken.split('.');
-  if (parts.length !== 3) {
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
     throw new AuthenticationError('Malformed Google ID token structure');
   }
 
+  let header: { alg?: string; kid?: string; typ?: string };
+  let payload: {
+    iss?: string;
+    aud?: string | string[];
+    azp?: string;
+    exp?: number;
+    iat?: number;
+    sub?: string;
+    email?: string;
+    email_verified?: boolean;
+    name?: string;
+  };
+
   try {
-    const payload = JSON.parse(Buffer.from(parts[1] ?? '', 'base64url').toString('utf8')) as {
-      iss?: string;
-      aud?: string;
-      exp?: number;
-      sub?: string;
-      email?: string;
-      name?: string;
-    };
-
-    if (!payload.iss || (payload.iss !== 'accounts.google.com' && payload.iss !== 'https://accounts.google.com')) {
-      throw new AuthenticationError('Invalid Google ID token issuer');
-    }
-    if (!payload.aud || payload.aud !== expectedClientId) {
-      throw new AuthenticationError('Invalid Google ID token audience');
-    }
-    const now = Math.floor(Date.now() / 1000);
-    if (!payload.exp || payload.exp < now) {
-      throw new AuthenticationError('Expired Google ID token');
-    }
-    if (!payload.sub || !payload.email) {
-      throw new AuthenticationError('Google ID token missing required subject or email');
-    }
-
-    return {
-      sub: payload.sub,
-      email: payload.email,
-      name: payload.name ?? payload.email.split('@')[0] ?? 'Google User',
-    };
-  } catch (err) {
-    if (err instanceof AuthenticationError || err instanceof ServiceUnavailableError) {
-      throw err;
-    }
-    throw new AuthenticationError('Failed to parse or verify Google ID token');
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as typeof header;
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as typeof payload;
+  } catch {
+    throw new AuthenticationError('Malformed Google ID token JSON');
   }
+
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new AuthenticationError('Unsupported Google ID token signing algorithm or missing key identifier');
+  }
+
+  let keys = await getGoogleSigningKeys();
+  let jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
+  if (!jwk) {
+    // Google may rotate signing keys before the cached JWKS expires. Refresh once
+    // before rejecting an otherwise well-formed token with an unfamiliar kid.
+    googleJwksCache = null;
+    keys = await getGoogleSigningKeys(true);
+    jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
+  }
+  if (!jwk) {
+    throw new AuthenticationError('Google ID token signing key is unknown');
+  }
+
+  let signatureValid = false;
+  try {
+    const publicKey = crypto.createPublicKey({
+      key: { kty: jwk.kty, n: jwk.n, e: jwk.e } as import('node:crypto').JsonWebKey,
+      format: 'jwk',
+    });
+    signatureValid = crypto.verify(
+      'RSA-SHA256',
+      Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8'),
+      publicKey,
+      Buffer.from(parts[2], 'base64url'),
+    );
+  } catch {
+    throw new AuthenticationError('Google ID token signature could not be verified');
+  }
+
+  if (!signatureValid) {
+    throw new AuthenticationError('Invalid Google ID token signature');
+  }
+
+  const acceptedIssuers = new Set(['accounts.google.com', 'https://accounts.google.com']);
+  if (!payload.iss || !acceptedIssuers.has(payload.iss)) {
+    throw new AuthenticationError('Invalid Google ID token issuer');
+  }
+
+  const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+  if (!audiences.includes(expectedClientId)) {
+    throw new AuthenticationError('Invalid Google ID token audience');
+  }
+  if (audiences.length > 1 && payload.azp !== expectedClientId) {
+    throw new AuthenticationError('Invalid Google ID token authorized party');
+  }
+  if (payload.azp && payload.azp !== expectedClientId) {
+    throw new AuthenticationError('Invalid Google ID token authorized party');
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const clockSkewSeconds = 60;
+  if (typeof payload.exp !== 'number' || payload.exp <= now - clockSkewSeconds) {
+    throw new AuthenticationError('Expired or invalid Google ID token');
+  }
+  if (typeof payload.iat !== 'number' || payload.iat > now + clockSkewSeconds || payload.iat > payload.exp) {
+    throw new AuthenticationError('Invalid Google ID token issue time');
+  }
+  if (!payload.sub || typeof payload.sub !== 'string' || !payload.email || typeof payload.email !== 'string') {
+    throw new AuthenticationError('Google ID token missing required subject or email');
+  }
+  if (payload.email_verified !== true) {
+    throw new AuthenticationError('Google account email is not verified');
+  }
+
+  return {
+    sub: payload.sub,
+    email: payload.email,
+    name: payload.name ?? payload.email.split('@')[0] ?? 'Google User',
+  };
 }
 
 export class PostgresAuthVerifier implements AuthTokenVerifier {
@@ -206,58 +334,60 @@ export class PostgresAuthVerifier implements AuthTokenVerifier {
   async verifyBearerToken(token: string): Promise<AuthenticatedPrincipal> {
     const payload = verifyJwtToken(token, this.jwtSecret, this.jwtIssuer, this.jwtAudience);
 
-    // Compute cryptographic token hash to verify against database session record
+    // Verify the session and live user record inside a transaction whose
+    // RLS identity is set from the already signature-verified JWT subject.
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
-    // Verify session in database (ensuring session ID, user ID, token hash match and session is active)
-    const sessionRes = await this.db.query<{
-      id: string;
-      user_id: string;
-      token_hash: string;
-      revoked_at: Date | null;
-      expires_at: Date;
-    }>(
-      'SELECT id, user_id, token_hash, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
-      [payload.sessionId, payload.sub],
-    );
+    return this.db.withUserTransaction(payload.sub, async (client) => {
+      const sessionRes = await client.query<{
+        id: string;
+        user_id: string;
+        token_hash: string;
+        revoked_at: Date | null;
+        expires_at: Date;
+      }>(
+        'SELECT id, user_id, token_hash, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
+        [payload.sessionId, payload.sub],
+      );
 
-    if (sessionRes.rowCount === 0 || !sessionRes.rows[0]) {
-      throw new AuthenticationError('Session not found or revoked');
-    }
+      if (sessionRes.rowCount === 0 || !sessionRes.rows[0]) {
+        throw new AuthenticationError('Session not found or revoked');
+      }
 
-    const session = sessionRes.rows[0];
+      const session = sessionRes.rows[0];
+      if (typeof session.token_hash !== 'string' || session.token_hash.length === 0 || session.token_hash !== tokenHash) {
+        throw new AuthenticationError('Session token hash is missing or does not match');
+      }
+      if (session.revoked_at || (session.expires_at && new Date(session.expires_at) < new Date())) {
+        throw new AuthenticationError('Session is expired or revoked');
+      }
 
-    // Verify token hash consistency (prevents session token substitution or replay)
-    if (session.token_hash && session.token_hash !== tokenHash) {
-      throw new AuthenticationError('Session token signature mismatch or revoked session');
-    }
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        is_platform_admin: boolean;
+        deleted_at: Date | null;
+      }>(
+        'SELECT id, email, is_platform_admin, deleted_at FROM public.users WHERE id = $1 AND deleted_at IS NULL',
+        [payload.sub],
+      );
 
-    if (session.revoked_at || (session.expires_at && new Date(session.expires_at) < new Date())) {
-      throw new AuthenticationError('Session is expired or revoked');
-    }
+      if (userRes.rowCount === 0 || !userRes.rows[0]) {
+        throw new AuthenticationError('User account not found or deactivated');
+      }
 
-    // Verify user record exists and status
-    const userRes = await this.db.query<{
-      id: string;
-      email: string;
-      is_platform_admin: boolean;
-      deleted_at: Date | null;
-    }>(
-      'SELECT id, email, is_platform_admin, deleted_at FROM public.users WHERE id = $1 AND deleted_at IS NULL',
-      [payload.sub],
-    );
+      const user = userRes.rows[0];
+      if (payload.isPlatformAdmin !== user.is_platform_admin) {
+        throw new AuthenticationError('Platform-admin token claim is stale or invalid');
+      }
 
-    if (userRes.rowCount === 0 || !userRes.rows[0]) {
-      throw new AuthenticationError('User account not found or deactivated');
-    }
-
-    const user = userRes.rows[0];
-    return {
-      userId: user.id,
-      email: user.email,
-      isPlatformAdmin: user.is_platform_admin,
-      sessionId: session.id,
-    };
+      return {
+        userId: user.id,
+        email: user.email,
+        isPlatformAdmin: user.is_platform_admin,
+        sessionId: session.id,
+      };
+    });
   }
 }
 
@@ -280,31 +410,33 @@ export class PostgresTenantMembershipResolver implements TenantMembershipResolve
          LIMIT 1`;
 
     const params = requestedBusinessId ? [principal.userId, requestedBusinessId] : [principal.userId];
-    const res = await this.db.query<{
-      business_id: string;
-      organization_id: string | null;
-      role_code: string;
-      status: string;
-    }>(query, params);
+    return this.db.withUserTransaction(principal.userId, async (client) => {
+      const res = await client.query<{
+        business_id: string;
+        organization_id: string | null;
+        role_code: string;
+        status: string;
+      }>(query, params);
 
-    if (res.rowCount === 0 || !res.rows[0]) {
-      if (principal.isPlatformAdmin) {
-        return {
-          businessId: requestedBusinessId ?? '00000000-0000-0000-0000-000000000000',
-          organizationId: null,
-          role: 'PLATFORM_ADMIN',
-          membershipStatus: 'ACTIVE',
-        };
+      if (res.rowCount === 0 || !res.rows[0]) {
+        if (principal.isPlatformAdmin) {
+          return {
+            businessId: requestedBusinessId ?? '00000000-0000-0000-0000-000000000000',
+            organizationId: null,
+            role: 'PLATFORM_ADMIN',
+            membershipStatus: 'ACTIVE',
+          };
+        }
+        return null;
       }
-      return null;
-    }
 
-    const row = res.rows[0];
-    return {
-      businessId: row.business_id,
-      organizationId: row.organization_id,
-      role: row.role_code as MemberRole,
-      membershipStatus: 'ACTIVE',
-    };
+      const row = res.rows[0];
+      return {
+        businessId: row.business_id,
+        organizationId: row.organization_id,
+        role: row.role_code as MemberRole,
+        membershipStatus: 'ACTIVE',
+      };
+    });
   }
 }

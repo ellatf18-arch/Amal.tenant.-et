@@ -21,3 +21,6 @@ debug.keystore
 
 app/google-services.json
 debug.keystore.base64
+
+# Production deployment secrets
+/deploy/.env.production

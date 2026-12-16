@@ -1,0 +1,42 @@
+{
+	email {$ACME_EMAIL}
+}
+
+www.amal.et {
+	redir https://amal.et{uri} permanent
+}
+
+amal.et {
+	root * /srv
+	encode zstd gzip
+	redir / /owner/ 302
+
+	@public_menu path /m/*
+	handle @public_menu {
+		rewrite * /web-menu/index.html
+		file_server
+	}
+
+	@owner_portal path /owner /owner/*
+	handle @owner_portal {
+		rewrite * /web-owner/index.html
+		file_server
+	}
+
+	handle /web-menu/* {
+		file_server
+	}
+
+	handle /web-owner/* {
+		file_server
+	}
+
+	handle {
+		respond "AMAL page not found" 404
+	}
+}
+
+api.amal.et {
+	encode zstd gzip
+	reverse_proxy api:3000
+}

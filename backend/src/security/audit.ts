@@ -39,19 +39,26 @@ export class FoundationAuditService implements AuditService {
       return;
     }
 
-    // Parameterized insert into audit_logs when PostgreSQL is attached in Phase 4.2+
+    // Persist authenticated events inside a transaction with the actor's
+    // transaction-local RLS identity. Anonymous events remain in structured logs.
+    if (!safeEvent.actorUserId) {
+      return;
+    }
+
     try {
-      await this.db.query(
-        `INSERT INTO audit_logs (actor_user_id, actor_email, business_id, action, target, source_ip)
-         VALUES ($1, $2, $3, $4, $5, $6::inet)`,
-        [
-          safeEvent.actorUserId,
-          safeEvent.actorEmail,
-          safeEvent.businessId,
-          safeEvent.action,
-          safeEvent.target,
-          safeEvent.sourceIp,
-        ],
+      await this.db.withUserTransaction(safeEvent.actorUserId, (client) =>
+        client.query(
+          `INSERT INTO audit_logs (actor_user_id, actor_email, business_id, action, target, source_ip)
+           VALUES ($1, $2, $3, $4, $5, $6::inet)`,
+          [
+            safeEvent.actorUserId,
+            safeEvent.actorEmail,
+            safeEvent.businessId,
+            safeEvent.action,
+            safeEvent.target,
+            safeEvent.sourceIp,
+          ],
+        ),
       );
     } catch (err) {
       this.logger.warn('audit_db_write_skipped', {

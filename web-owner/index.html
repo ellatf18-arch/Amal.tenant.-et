@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#08261B">
+  <meta name="description" content="AMAL business owner menu management. Create, publish and share your digital menu.">
+  <title>AMAL Business Studio</title>
+  <link rel="stylesheet" href="/web-owner/styles.css">
+  <script>
+    window.AMAL_API_BASE = window.AMAL_API_BASE || "https://api.amal.et";
+  </script>
+  <script src="/web-owner/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="AMAL home">
+      <span class="brand-mark">A</span>
+      <span><strong>AMAL <b>أمل</b></strong><small>Business Studio</small></span>
+    </a>
+    <span class="header-note">Digital Menu + QR</span>
+  </header>
+
+  <main class="page">
+    <section id="auth-panel" class="auth-layout">
+      <div class="intro">
+        <p class="eyebrow">ONE PLATFORM. INFINITE POSSIBILITIES.</p>
+        <h1>Your menu.<br><span>Ready to scan.</span></h1>
+        <p>Create your business profile, add menu categories and products, publish, then share your QR code with customers.</p>
+        <ul>
+          <li>No customer app installation</li>
+          <li>English, Amharic and Afaan Oromo menu fields</li>
+          <li>Customers pay your business directly</li>
+        </ul>
+      </div>
+
+      <div class="auth-cards">
+        <form id="login-form" class="panel">
+          <h2>Sign in</h2>
+          <label for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+          <button class="button primary" type="submit">Sign in</button>
+        </form>
+
+        <form id="register-form" class="panel">
+          <h2>Create your business</h2>
+          <div class="form-grid">
+            <div>
+              <label for="full-name">Your full name</label>
+              <input id="full-name" name="fullName" autocomplete="name" required maxlength="120">
+            </div>
+            <div>
+              <label for="register-email">Email</label>
+              <input id="register-email" name="email" type="email" autocomplete="email" required maxlength="200">
+            </div>
+            <div class="full">
+              <label for="register-password">Password (at least 8 characters)</label>
+              <input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+            </div>
+            <div>
+              <label for="business-name">Business name</label>
+              <input id="business-name" name="businessName" required minlength="2" maxlength="120">
+            </div>
+            <div>
+              <label for="category-code">Business category</label>
+              <select id="category-code" name="categoryCode" required>
+                <option value="RESTAURANT">Restaurant</option>
+                <option value="COFFEE_HOUSE">Coffee house</option>
+                <option value="HOTEL">Hotel</option>
+                <option value="JUICE_SHOP">Juice shop</option>
+                <option value="FAST_FOOD">Fast food</option>
+                <option value="BAKERY">Bakery</option>
+              </select>
+            </div>
+            <div class="full">
+              <label for="business-address">Business address</label>
+              <input id="business-address" name="businessAddress" required minlength="2" maxlength="240" placeholder="Street, area or landmark">
+            </div>
+            <div>
+              <label for="business-city">City</label>
+              <input id="business-city" name="city" value="Jimma" required minlength="2" maxlength="80">
+            </div>
+            <div>
+              <label for="business-phone">Business phone</label>
+              <input id="business-phone" name="phone" type="tel" required minlength="5" maxlength="32" placeholder="+251...">
+            </div>
+          </div>
+          <button class="button primary" type="submit">Create business account</button>
+          <p class="fine-print">Your business starts unpublished. Publish only after adding at least one category and one available product.</p>
+        </form>
+      </div>
+    </section>
+
+    <section id="dashboard" class="hidden">
+      <div class="dashboard-heading">
+        <div>
+          <p class="eyebrow">BUSINESS WORKSPACE</p>
+          <h1 id="business-name-display">Your business</h1>
+          <p id="business-meta" class="muted"></p>
+        </div>
+        <button id="logout-button" class="button secondary" type="button">Sign out</button>
+      </div>
+
+      <div class="workspace-grid">
+        <section class="panel">
+          <div class="section-heading">
+            <div><p class="eyebrow">01 · ORGANIZE</p><h2>Menu categories</h2></div>
+          </div>
+          <form id="category-form" class="stack">
+            <label for="category-name-en">Category name (English)</label>
+            <input id="category-name-en" required maxlength="120" placeholder="Coffee & Tea">
+            <div class="form-grid">
+              <div>
+                <label for="category-name-am">Amharic</label>
+                <input id="category-name-am" maxlength="120" placeholder="ቡና እና ሻይ">
+              </div>
+              <div>
+                <label for="category-name-om">Afaan Oromo</label>
+                <input id="category-name-om" maxlength="120" placeholder="Buna fi Shaayii">
+              </div>
+            </div>
+            <button class="button primary" type="submit">Add category</button>
+          </form>
+          <ul id="category-list" class="item-list"></ul>
+        </section>
+
+        <section class="panel">
+          <div class="section-heading">
+            <div><p class="eyebrow">02 · BUILD</p><h2>Menu products</h2></div>
+          </div>
+          <form id="product-form" class="stack">
+            <label for="product-category">Category</label>
+            <select id="product-category" required></select>
+            <label for="product-name-en">Product name (English)</label>
+            <input id="product-name-en" required maxlength="120" placeholder="Macchiato">
+            <div class="form-grid">
+              <div>
+                <label for="product-name-am">Amharic</label>
+                <input id="product-name-am" maxlength="120">
+              </div>
+              <div>
+                <label for="product-name-om">Afaan Oromo</label>
+                <input id="product-name-om" maxlength="120">
+              </div>
+            </div>
+            <label for="product-description">Description (English)</label>
+            <textarea id="product-description" rows="2" maxlength="1000"></textarea>
+            <div class="form-grid">
+              <div>
+                <label for="product-price">Price (ETB)</label>
+                <input id="product-price" type="number" min="0.01" step="0.01" required>
+              </div>
+              <div>
+                <label for="product-dietary">Dietary type</label>
+                <select id="product-dietary">
+                  <option value="NONE">Not specified</option>
+                  <option value="FASTING">Fasting</option>
+                  <option value="NON_FASTING">Non-fasting</option>
+                </select>
+              </div>
+              <div>
+                <label for="product-available">Availability</label>
+                <select id="product-available">
+                  <option value="true">Available</option>
+                  <option value="false">Unavailable</option>
+                </select>
+              </div>
+            </div>
+            <button id="product-submit" class="button primary" type="submit">Add product</button>
+          </form>
+          <ul id="product-list" class="item-list"></ul>
+        </section>
+
+        <section class="panel publish-panel">
+          <p class="eyebrow">03 · GO LIVE</p>
+          <h2>Publish your menu</h2>
+          <p class="muted">Customers can open your public menu by scanning a QR code with their phone camera. No AMAL app or customer account is required.</p>
+          <p id="publish-status" class="status-line">Not published yet.</p>
+          <button id="publish-button" class="button primary" type="button">Publish menu</button>
+          <button id="load-qr-button" class="button secondary hidden" type="button">Load QR code</button>
+          <div class="qr-area">
+            <h3>Your menu QR code</h3>
+            <p class="muted">Generate this after publishing. Print the SVG or place it on your counter.</p>
+            <div id="qr-placeholder" class="qr-placeholder">QR code will appear here after publishing.</div>
+            <img id="qr-image" class="qr-image hidden" alt="AMAL digital menu QR code">
+            <a id="qr-download" class="button secondary hidden" download="amal-menu-qr.svg">Download QR (SVG)</a>
+            <p id="public-url" class="public-url"></p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+  </main>
+
+  <footer class="site-footer">AMAL (أمل) · Customers pay businesses directly. AMAL does not hold customer payments.</footer>
+</body>
+</html>

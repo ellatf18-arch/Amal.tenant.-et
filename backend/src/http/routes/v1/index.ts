@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import { createQrCode } from '../../../vendor/qrcode-generator.js';
 import type { FastifyInstance } from 'fastify';
-import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ValidationError } from '../../../errors/appError.js';
+import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ServiceUnavailableError, ValidationError } from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
 import type { AuditService } from '../../../security/audit.js';
 import {
@@ -12,15 +13,18 @@ import {
 import { hashPassword, verifyPassword, signJwt, verifyGoogleIdToken, PostgresAuthVerifier, PostgresTenantMembershipResolver } from '../../../security/authVerifier.js';
 import {
   bankSubmissionBodySchema,
+  createCategoryBodySchema,
+  createProductBodySchema,
   googleAuthBodySchema,
   loginBodySchema,
   parseWithSchema,
   passwordResetConfirmBodySchema,
-  passwordResetRequestBodySchema,
   publicMenuQuerySchema,
   registerBodySchema,
   slugParamSchema,
   updateBusinessProfileBodySchema,
+  updateCategoryBodySchema,
+  updateProductBodySchema,
   uuidParamSchema,
 } from '../../validation.js';
 
@@ -34,6 +38,29 @@ export interface V1RouteDependencies {
   googleClientId?: string;
   authVerifier?: AuthTokenVerifier;
   tenantResolver?: TenantMembershipResolver;
+}
+
+function createQrSvg(payload: string): string {
+  const code = createQrCode(0, 'M');
+  code.addData(payload);
+  code.make();
+  return code.createSvgTag({
+    cellSize: 8,
+    margin: 32,
+    scalable: false,
+    alt: { text: 'AMAL digital menu QR code' },
+  });
+}
+
+function createBusinessSlug(name: string): string {
+  const base = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 56) || 'business';
+  return `${base}-${crypto.randomBytes(3).toString('hex')}`;
 }
 
 export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies): void {
@@ -55,6 +82,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     resolver,
   );
   const requireOwner = buildRequireTenantRoleHook(new Set(['OWNER', 'ORG_ADMIN']), resolver);
+  const requireBusinessOwner = buildRequireTenantRoleHook(new Set(['OWNER']), resolver);
+  const requireMenuEditor = buildRequireTenantRoleHook(
+    new Set(['OWNER', 'MANAGER', 'MENU_EDITOR', 'ORG_ADMIN']),
+    resolver,
+  );
   const requireAdmin = buildRequireTenantRoleHook(new Set(['PLATFORM_ADMIN']), resolver);
 
   app.get('/api/v1', async () => ({
@@ -76,6 +108,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       '/api/v1/auth/logout',
       '/api/v1/public/m/:slug',
       '/api/v1/businesses/me/profile',
+      '/api/v1/businesses/me/categories',
+      '/api/v1/businesses/me/products',
+      '/api/v1/businesses/me/publish',
+      '/api/v1/businesses/me/qr',
+      '/api/v1/businesses/me/qr.svg',
     ],
     plannedRoutesFile: 'backend/api/openapi.v1.yaml',
   }));
@@ -112,10 +149,17 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       category_name_am: string;
       category_name_om: string;
     }>(
-      `SELECT b.*, c.code AS category_code, c.name_en AS category_name_en, c.name_am AS category_name_am, c.name_om AS category_name_om
-       FROM public.businesses b
-       JOIN public.business_categories c ON c.id = b.category_id
-       WHERE b.slug = $1 AND b.is_published = TRUE AND b.deleted_at IS NULL`,
+      `SELECT
+         business_id AS id, slug, name, tagline_en, tagline_am, tagline_om,
+         city, region, country, address, opening_hours, is_open, phone,
+         whatsapp_handle, telegram_handle, cover_image_url, logo_url,
+         direct_telebirr_number, direct_cbe_birr_number, direct_cbe_account,
+         direct_bank_notes, category_code,
+         category_en AS category_name_en,
+         category_am AS category_name_am,
+         category_om AS category_name_om
+       FROM public.public_storefronts
+       WHERE slug = $1`,
       [params.slug],
     );
 
@@ -232,59 +276,142 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   });
 
   // Auth Contract Routes (Zod-validated, rate-limited, secure hashing & JWT session issuance)
-  app.post('/api/v1/auth/register', async (request) => {
+  app.post('/api/v1/auth/register', async (request, reply) => {
     const body = parseWithSchema(registerBodySchema, request.body, 'body');
 
-    // Check if email already exists
+    const email = body.email.toLowerCase().trim();
     const existing = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1',
-      [body.email.toLowerCase().trim()],
+      'SELECT id FROM public.amal_auth_lookup_user_by_email($1)',
+      [email],
     );
     if (existing.rowCount && existing.rowCount > 0) {
       throw new BadRequestError('Email address is already registered');
     }
 
     const passwordHash = await hashPassword(body.password);
-    const userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      `INSERT INTO public.users (email, password_hash, full_name, auth_provider)
-       VALUES ($1, $2, $3, 'EMAIL')
-       RETURNING id, email, full_name, is_platform_admin`,
-      [body.email.toLowerCase().trim(), passwordHash, body.fullName.trim()],
-    );
-
-    const user = userRes.rows[0];
-    if (!user) {
-      throw new BadRequestError('Failed to create user account');
-    }
-
-    // Create session in auth_sessions with token hash
+    const userId = crypto.randomUUID();
     const sessionId = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
-
     const accessToken = signJwt(
-      {
-        sub: user.id,
-        email: user.email,
-        isPlatformAdmin: user.is_platform_admin,
-        sessionId,
-      },
+      { sub: userId, email, isPlatformAdmin: false, sessionId },
       jwtSecret,
       jwtIssuer,
       jwtAudience,
       jwtTtlSeconds,
     );
-
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
-    );
+    const registration = await deps.db.withNewUserTransaction(userId, async (client) => {
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        is_platform_admin: boolean;
+      }>(
+        `INSERT INTO public.users (id, email, password_hash, full_name, auth_provider)
+         VALUES ($1, $2, $3, $4, 'EMAIL')
+         RETURNING id, email, full_name, is_platform_admin`,
+        [userId, email, passwordHash, body.fullName.trim()],
+      );
+      const createdUser = userRes.rows[0];
+      if (!createdUser) {
+        throw new ServiceUnavailableError('User account creation did not return a database record');
+      }
+
+      await client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, userId, tokenHash, expiresAt, request.ip],
+      );
+
+      let createdBusiness: {
+        id: string;
+        slug: string;
+        name: string;
+        categoryCode: string;
+        city: string;
+        address: string;
+        phone: string;
+        published: boolean;
+      } | null = null;
+
+      if (body.createNewBusiness) {
+        const categoryCode = body.categoryCode!.trim().toUpperCase();
+        const categoryRes = await client.query<{
+          id: string;
+          code: string;
+          supports_menu_catalog: boolean;
+        }>(
+          'SELECT id, code, supports_menu_catalog FROM public.business_categories WHERE code = $1',
+          [categoryCode],
+        );
+        const category = categoryRes.rows[0];
+        if (!category || !category.supports_menu_catalog) {
+          throw new BadRequestError('Selected business category is unavailable for digital menus');
+        }
+
+        const ownerRoleRes = await client.query<{ id: string }>(
+          "SELECT id FROM public.roles WHERE code = 'OWNER' AND scope_type = 'BUSINESS' LIMIT 1",
+        );
+        const ownerRole = ownerRoleRes.rows[0];
+        if (!ownerRole) {
+          throw new ServiceUnavailableError('Business OWNER role is not configured');
+        }
+
+        const slug = createBusinessSlug(body.businessName!);
+        const city = body.city?.trim() || 'Jimma';
+        const businessRes = await client.query<{
+          id: string;
+          slug: string;
+          name: string;
+          city: string;
+          address: string;
+          phone: string;
+          is_published: boolean;
+        }>(
+          `INSERT INTO public.businesses
+             (owner_user_id, category_id, slug, name, city, address, phone, is_published)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE)
+           RETURNING id, slug, name, city, address, phone, is_published`,
+          [
+            userId,
+            category.id,
+            slug,
+            body.businessName!.trim(),
+            city,
+            body.businessAddress!.trim(),
+            body.phone!.trim(),
+          ],
+        );
+        const business = businessRes.rows[0];
+        if (!business) {
+          throw new ServiceUnavailableError('Business creation did not return a database record');
+        }
+
+        await client.query(
+          `INSERT INTO public.memberships (user_id, business_id, role_id, status)
+           VALUES ($1, $2, $3, 'ACTIVE')`,
+          [userId, business.id, ownerRole.id],
+        );
+
+        createdBusiness = {
+          id: business.id,
+          slug: business.slug,
+          name: business.name,
+          categoryCode: category.code,
+          city: business.city,
+          address: business.address,
+          phone: business.phone,
+          published: business.is_published,
+        };
+      }
+
+      return { user: createdUser, business: createdBusiness };
+    });
 
     await deps.audit.record({
-      actorUserId: user.id,
-      actorEmail: user.email,
+      actorUserId: registration.user.id,
+      actorEmail: registration.user.email,
       businessId: null,
       action: 'AUTH_REGISTER_SUCCESS',
       target: 'user_signup',
@@ -292,16 +419,29 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       requestId: String(request.id),
     });
 
-    return {
+    if (registration.business) {
+      await deps.audit.record({
+        actorUserId: registration.user.id,
+        actorEmail: registration.user.email,
+        businessId: registration.business.id,
+        action: 'BUSINESS_REGISTERED',
+        target: 'business_onboarding',
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+    }
+
+    return reply.code(201).send({
       success: true,
       accessToken,
       user: {
-        id: user.id,
-        email: user.email,
-        fullName: user.full_name,
-        isPlatformAdmin: user.is_platform_admin,
+        id: registration.user.id,
+        email: registration.user.email,
+        fullName: registration.user.full_name,
+        isPlatformAdmin: registration.user.is_platform_admin,
       },
-    };
+      business: registration.business,
+    });
   });
 
   app.post('/api/v1/auth/login', async (request) => {
@@ -313,11 +453,8 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       password_hash: string | null;
       full_name: string;
       is_platform_admin: boolean;
-      deleted_at: Date | null;
     }>(
-      `SELECT id, email, password_hash, full_name, is_platform_admin, deleted_at
-       FROM public.users
-       WHERE email = $1 AND deleted_at IS NULL`,
+      'SELECT id, email, password_hash, full_name, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
       [body.email.toLowerCase().trim()],
     );
 
@@ -356,10 +493,12 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
+    await deps.db.withUserTransaction(user.id, (client) =>
+      client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, user.id, tokenHash, expiresAt, request.ip],
+      ),
     );
 
     await deps.audit.record({
@@ -388,20 +527,24 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const body = parseWithSchema(googleAuthBodySchema, request.body, 'body');
     const googleProfile = await verifyGoogleIdToken(body.idToken, googleClientId);
 
-    let userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      'SELECT id, email, full_name, is_platform_admin FROM public.users WHERE email = $1 AND deleted_at IS NULL',
-      [googleProfile.email.toLowerCase().trim()],
+    const normalizedEmail = googleProfile.email.toLowerCase().trim();
+    const userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
+      'SELECT id, email, full_name, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
+      [normalizedEmail],
     );
 
     let user = userRes.rows[0];
     if (!user) {
-      const insertRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-        `INSERT INTO public.users (email, auth_provider, google_sub, full_name, email_verified_at)
-         VALUES ($1, 'GOOGLE', $2, $3, now())
-         RETURNING id, email, full_name, is_platform_admin`,
-        [googleProfile.email.toLowerCase().trim(), googleProfile.sub, googleProfile.name],
-      );
-      user = insertRes.rows[0];
+      const newUserId = crypto.randomUUID();
+      user = await deps.db.withNewUserTransaction(newUserId, async (client) => {
+        const insertRes = await client.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
+          `INSERT INTO public.users (id, email, auth_provider, google_sub, full_name, email_verified_at)
+           VALUES ($1, $2, 'GOOGLE', $3, $4, now())
+           RETURNING id, email, full_name, is_platform_admin`,
+          [newUserId, normalizedEmail, googleProfile.sub, googleProfile.name],
+        );
+        return insertRes.rows[0];
+      });
     }
 
     if (!user) {
@@ -424,10 +567,12 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     );
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
+    await deps.db.withUserTransaction(user.id, (client) =>
+      client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, user.id, tokenHash, expiresAt, request.ip],
+      ),
     );
 
     await deps.audit.record({
@@ -452,50 +597,23 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     };
   });
 
-  app.post('/api/v1/auth/password-reset/request', async (request) => {
-    const body = parseWithSchema(passwordResetRequestBodySchema, request.body, 'body');
-    const email = body.email.toLowerCase().trim();
-
-    const userRes = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1 AND deleted_at IS NULL',
-      [email],
-    );
-
-    if (userRes.rowCount && userRes.rowCount > 0 && userRes.rows[0]) {
-      const userId = userRes.rows[0].id;
-      const rawToken = crypto.randomBytes(32).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const expiresAt = new Date(Date.now() + 3600 * 1000);
-
-      await deps.db.query(
-        `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-        [userId, tokenHash, expiresAt],
-      );
-
-      await deps.audit.record({
-        actorUserId: userId,
-        actorEmail: email,
-        businessId: null,
-        action: 'PASSWORD_RESET_REQUESTED',
-        target: 'password_reset',
-        sourceIp: request.ip,
-        requestId: String(request.id),
-      });
-    }
-
-    return {
-      success: true,
-      message: 'If an account with that email exists, password reset instructions have been sent.',
-    };
+  app.post('/api/v1/auth/password-reset/request', async () => {
+    // Do not create undeliverable reset tokens or claim that an email was sent.
+    // Enable this endpoint only after a verified email-delivery provider is configured.
+    throw new ServiceUnavailableError('Password reset email delivery is not configured; no reset token was issued');
   });
 
   app.post('/api/v1/auth/password-reset/confirm', async (request) => {
     const body = parseWithSchema(passwordResetConfirmBodySchema, request.body, 'body');
     const tokenHash = crypto.createHash('sha256').update(body.token).digest('hex');
 
-    const tokenRes = await deps.db.query<{ id: string; user_id: string }>(
-      `SELECT id, user_id FROM public.password_reset_tokens
-       WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()`,
+    const tokenRes = await deps.db.query<{
+      id: string;
+      user_id: string;
+      email: string;
+      is_platform_admin: boolean;
+    }>(
+      'SELECT id, user_id, email, is_platform_admin FROM public.amal_auth_lookup_password_reset($1)',
       [tokenHash],
     );
 
@@ -506,24 +624,43 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const resetRecord = tokenRes.rows[0];
     const newPasswordHash = await hashPassword(body.newPassword);
 
-    await deps.db.query(
-      'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2',
-      [newPasswordHash, resetRecord.user_id],
-    );
+    // Atomically consume the reset token, change the password, and revoke sessions.
+    // The conditional UPDATE prevents two concurrent requests from reusing one token.
+    await deps.db.withUserTransaction(resetRecord.user_id, async (client) => {
+      const consumed = await client.query<{ user_id: string }>(
+        `UPDATE public.password_reset_tokens
+         SET used_at = now()
+         WHERE id = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > now()
+         RETURNING user_id`,
+        [resetRecord.id, resetRecord.user_id],
+      );
 
-    await deps.db.query(
-      'UPDATE public.password_reset_tokens SET used_at = now() WHERE id = $1',
-      [resetRecord.id],
-    );
+      if (consumed.rowCount !== 1) {
+        throw new BadRequestError('Invalid or expired password reset token');
+      }
 
-    await deps.db.query(
-      'UPDATE public.auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-      [resetRecord.user_id],
-    );
+      const updatedUser = await client.query(
+        `UPDATE public.users
+         SET password_hash = $1, updated_at = now()
+         WHERE id = $2 AND deleted_at IS NULL`,
+        [newPasswordHash, resetRecord.user_id],
+      );
+
+      if (updatedUser.rowCount !== 1) {
+        throw new BadRequestError('The account is no longer available');
+      }
+
+      await client.query(
+        `UPDATE public.auth_sessions
+         SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [resetRecord.user_id],
+      );
+    });
 
     await deps.audit.record({
       actorUserId: resetRecord.user_id,
-      actorEmail: 'system-reset@amal.et',
+      actorEmail: resetRecord.email,
       businessId: null,
       action: 'PASSWORD_RESET_COMPLETED',
       target: 'password_reset',
@@ -540,9 +677,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   app.post('/api/v1/auth/logout', { preHandler: [requireAuth] }, async (request) => {
     const principal = request.principal;
     if (principal && principal.sessionId) {
-      await deps.db.query(
-        'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1',
-        [principal.sessionId],
+      await deps.db.withUserTransaction(principal.userId, (client) =>
+        client.query(
+          'UPDATE public.auth_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2',
+          [principal.sessionId, principal.userId],
+        ),
       );
       await deps.audit.record({
         actorUserId: principal.userId,
@@ -604,7 +743,15 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       values.push(businessId);
 
       const query = `UPDATE public.businesses SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *`;
-      const res = await deps.db.query(query, values);
+      const principal = request.principal;
+      if (!principal) {
+        throw new AuthenticationError('Authenticated principal required');
+      }
+      const res = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(query, values),
+        businessId,
+      );
 
       await deps.audit.record({
         actorUserId: request.principal?.userId ?? null,
@@ -617,6 +764,595 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       });
 
       return { success: true, business: res.rows[0] };
+    },
+  );
+
+  // Tenant menu category management. The business ID always comes from verified membership context.
+  app.get(
+    '/api/v1/businesses/me/categories',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `SELECT id, name_en, name_am, name_om, sort_order, is_visible, created_at, updated_at
+           FROM public.product_categories
+           WHERE business_id = $1 AND deleted_at IS NULL
+           ORDER BY sort_order ASC, name_en ASC`,
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      return { success: true, categories: result.rows };
+    },
+  );
+
+  app.post(
+    '/api/v1/businesses/me/categories',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request, reply) => {
+      const body = parseWithSchema(createCategoryBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `INSERT INTO public.product_categories
+             (business_id, name_en, name_am, name_om, sort_order, is_visible)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           RETURNING id, name_en, name_am, name_om, sort_order, is_visible`,
+          [
+            tenant.businessId,
+            body.nameEn,
+            body.nameAm ?? '',
+            body.nameOm ?? '',
+            body.sortOrder ?? 0,
+            body.isVisible ?? true,
+          ],
+        ),
+        tenant.businessId,
+      );
+      const category = result.rows[0];
+      if (!category) throw new ServiceUnavailableError('Category creation did not return a database record');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_CREATED',
+        target: String(category.id),
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return reply.code(201).send({ success: true, category });
+    },
+  );
+
+  app.patch(
+    '/api/v1/businesses/me/categories/:categoryId',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request) => {
+      const { categoryId } = parseWithSchema(uuidParamSchema('categoryId'), request.params, 'params');
+      const body = parseWithSchema(updateCategoryBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const mapping: Record<string, keyof typeof body> = {
+        name_en: 'nameEn',
+        name_am: 'nameAm',
+        name_om: 'nameOm',
+        sort_order: 'sortOrder',
+        is_visible: 'isVisible',
+      };
+      const updates: string[] = [];
+      const values: unknown[] = [];
+      for (const [column, key] of Object.entries(mapping)) {
+        if (body[key] !== undefined) {
+          updates.push(`${column} = ${values.length + 1}`);
+          values.push(body[key]);
+        }
+      }
+      updates.push('updated_at = now()');
+      values.push(categoryId, tenant.businessId);
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.product_categories
+           SET ${updates.join(', ')}
+           WHERE id = ${values.length - 1}
+             AND business_id = ${values.length}
+             AND deleted_at IS NULL
+           RETURNING id, name_en, name_am, name_om, sort_order, is_visible`,
+          values,
+        ),
+        tenant.businessId,
+      );
+      const category = result.rows[0];
+      if (!category) throw new NotFoundError('Menu category not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_UPDATED',
+        target: categoryId!,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, category };
+    },
+  );
+
+  app.delete(
+    '/api/v1/businesses/me/categories/:categoryId',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request) => {
+      const { categoryId } = parseWithSchema(uuidParamSchema('categoryId'), request.params, 'params');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.product_categories
+           SET deleted_at = now(), is_visible = FALSE, updated_at = now()
+           WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
+           RETURNING id`,
+          [categoryId, tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      if (result.rowCount !== 1) throw new NotFoundError('Menu category not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_CATEGORY_DELETED',
+        target: categoryId!,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, deleted: true };
+    },
+  );
+
+  // Tenant menu product management. Every query is constrained by verified business context.
+  app.get(
+    '/api/v1/businesses/me/products',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `SELECT
+             p.id, p.category_id, c.name_en AS category_name_en,
+             p.name_en, p.name_am, p.name_om,
+             p.description_en, p.description_am, p.description_om,
+             p.ingredients_text, p.variants_text,
+             p.price_etb_cents::TEXT AS price_etb_cents,
+             p.dietary_tag, p.is_available, p.sort_order,
+             media.cdn_url AS primary_image_url,
+             p.created_at, p.updated_at
+           FROM public.products p
+           JOIN public.product_categories c
+             ON c.id = p.category_id AND c.business_id = p.business_id
+           LEFT JOIN LATERAL (
+             SELECT pm.cdn_url
+             FROM public.product_media pm
+             WHERE pm.business_id = p.business_id
+               AND pm.product_id = p.id
+               AND pm.is_primary = TRUE
+             ORDER BY pm.created_at DESC
+             LIMIT 1
+           ) media ON TRUE
+           WHERE p.business_id = $1 AND p.deleted_at IS NULL
+           ORDER BY p.sort_order ASC, p.name_en ASC
+           LIMIT 500`,
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      return { success: true, products: result.rows };
+    },
+  );
+
+  app.post(
+    '/api/v1/businesses/me/products',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request, reply) => {
+      const body = parseWithSchema(createProductBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const category = await client.query(
+            `SELECT id FROM public.product_categories
+             WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`,
+            [body.categoryId, tenant.businessId],
+          );
+          if (category.rowCount !== 1) {
+            throw new BadRequestError('Selected category does not belong to this business');
+          }
+
+          return client.query(
+            `INSERT INTO public.products
+               (business_id, category_id, name_en, name_am, name_om,
+                description_en, description_am, description_om,
+                ingredients_text, variants_text, price_etb_cents,
+                dietary_tag, is_available, sort_order)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             RETURNING id, category_id, name_en, name_am, name_om,
+                       description_en, description_am, description_om,
+                       ingredients_text, variants_text, price_etb_cents::TEXT AS price_etb_cents,
+                       dietary_tag, is_available, sort_order`,
+            [
+              tenant.businessId,
+              body.categoryId,
+              body.nameEn,
+              body.nameAm ?? '',
+              body.nameOm ?? '',
+              body.descriptionEn ?? '',
+              body.descriptionAm ?? '',
+              body.descriptionOm ?? '',
+              body.ingredientsText ?? '',
+              body.variantsText ?? null,
+              body.priceEtbCents,
+              body.dietaryTag ?? 'NONE',
+              body.isAvailable ?? true,
+              body.sortOrder ?? 0,
+            ],
+          );
+        },
+        tenant.businessId,
+      );
+      const product = result.rows[0];
+      if (!product) throw new ServiceUnavailableError('Product creation did not return a database record');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_CREATED',
+        target: String(product.id),
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return reply.code(201).send({ success: true, product });
+    },
+  );
+
+  app.patch(
+    '/api/v1/businesses/me/products/:productId',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const { productId } = parseWithSchema(uuidParamSchema('productId'), request.params, 'params');
+      const body = parseWithSchema(updateProductBodySchema, request.body, 'body');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          if (body.categoryId) {
+            const category = await client.query(
+              `SELECT id FROM public.product_categories
+               WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL`,
+              [body.categoryId, tenant.businessId],
+            );
+            if (category.rowCount !== 1) {
+              throw new BadRequestError('Selected category does not belong to this business');
+            }
+          }
+
+          const mapping: Record<string, keyof typeof body> = {
+            category_id: 'categoryId',
+            name_en: 'nameEn',
+            name_am: 'nameAm',
+            name_om: 'nameOm',
+            description_en: 'descriptionEn',
+            description_am: 'descriptionAm',
+            description_om: 'descriptionOm',
+            ingredients_text: 'ingredientsText',
+            variants_text: 'variantsText',
+            price_etb_cents: 'priceEtbCents',
+            dietary_tag: 'dietaryTag',
+            is_available: 'isAvailable',
+            sort_order: 'sortOrder',
+          };
+          const updates: string[] = [];
+          const values: unknown[] = [];
+          for (const [column, key] of Object.entries(mapping)) {
+            if (body[key] !== undefined) {
+              updates.push(`${column} = ${values.length + 1}`);
+              values.push(body[key]);
+            }
+          }
+          updates.push('updated_at = now()');
+          values.push(productId, tenant.businessId);
+
+          return client.query(
+            `UPDATE public.products
+             SET ${updates.join(', ')}
+             WHERE id = ${values.length - 1}
+               AND business_id = ${values.length}
+               AND deleted_at IS NULL
+             RETURNING id, category_id, name_en, name_am, name_om,
+                       description_en, description_am, description_om,
+                       ingredients_text, variants_text, price_etb_cents::TEXT AS price_etb_cents,
+                       dietary_tag, is_available, sort_order`,
+            values,
+          );
+        },
+        tenant.businessId,
+      );
+      const product = result.rows[0];
+      if (!product) throw new NotFoundError('Menu product not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_UPDATED',
+        target: productId!,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, product };
+    },
+  );
+
+  app.delete(
+    '/api/v1/businesses/me/products/:productId',
+    { preHandler: [requireAuth, requireMenuEditor] },
+    async (request) => {
+      const { productId } = parseWithSchema(uuidParamSchema('productId'), request.params, 'params');
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query(
+          `UPDATE public.products
+           SET deleted_at = now(), is_available = FALSE, updated_at = now()
+           WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
+           RETURNING id`,
+          [productId, tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      if (result.rowCount !== 1) throw new NotFoundError('Menu product not found');
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'MENU_PRODUCT_DELETED',
+        target: productId!,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+      return { success: true, deleted: true };
+    },
+  );
+
+  app.post(
+    '/api/v1/businesses/me/publish',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const published = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const menuCounts = await client.query<{
+            category_count: number;
+            product_count: number;
+          }>(
+            `SELECT
+               count(DISTINCT c.id)::INT AS category_count,
+               count(p.id)::INT AS product_count
+             FROM public.product_categories c
+             LEFT JOIN public.products p
+               ON p.category_id = c.id
+              AND p.business_id = c.business_id
+              AND p.deleted_at IS NULL
+              AND p.is_available = TRUE
+             WHERE c.business_id = $1
+               AND c.deleted_at IS NULL
+               AND c.is_visible = TRUE`,
+            [tenant.businessId],
+          );
+          const counts = menuCounts.rows[0];
+          if (!counts || counts.category_count < 1 || counts.product_count < 1) {
+            throw new BadRequestError('Add at least one visible category and one available product before publishing your menu');
+          }
+
+          const result = await client.query<{
+            id: string;
+            slug: string;
+            is_published: boolean;
+          }>(
+            `UPDATE public.businesses
+             SET is_published = TRUE, updated_at = now()
+             WHERE id = $1 AND deleted_at IS NULL
+             RETURNING id, slug, is_published`,
+            [tenant.businessId],
+          );
+          const business = result.rows[0];
+          if (!business) throw new NotFoundError('Business not found');
+          return business;
+        },
+        tenant.businessId,
+      );
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'BUSINESS_MENU_PUBLISHED',
+        target: published.slug,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+
+      return {
+        success: true,
+        business: published,
+        publicUrl: `https://amal.et/m/${published.slug}`,
+      };
+    },
+  );
+
+  app.get(
+    '/api/v1/businesses/me/qr',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const qr = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const businessResult = await client.query<{
+            slug: string;
+            is_published: boolean;
+          }>(
+            'SELECT slug, is_published FROM public.businesses WHERE id = $1 AND deleted_at IS NULL',
+            [tenant.businessId],
+          );
+          const business = businessResult.rows[0];
+          if (!business) throw new NotFoundError('Business not found');
+          if (!business.is_published) {
+            throw new BadRequestError('Publish the digital menu before creating its QR record');
+          }
+
+          const publicUrl = `https://amal.et/m/${business.slug}`;
+          const existing = await client.query<{
+            id: string;
+            public_url: string;
+            label: string;
+            template_style: string;
+            total_scans: string;
+          }>(
+            `SELECT id, public_url, label, template_style, total_scans::TEXT AS total_scans
+             FROM public.qr_records
+             WHERE business_id = $1 AND branch_id IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [tenant.businessId],
+          );
+          if (existing.rows[0]) {
+            if (existing.rows[0].public_url !== publicUrl) {
+              const updated = await client.query(
+                `UPDATE public.qr_records SET public_url = $1
+                 WHERE id = $2 AND business_id = $3
+                 RETURNING id, public_url, label, template_style, total_scans::TEXT AS total_scans`,
+                [publicUrl, existing.rows[0].id, tenant.businessId],
+              );
+              return updated.rows[0];
+            }
+            return existing.rows[0];
+          }
+
+          const created = await client.query(
+            `INSERT INTO public.qr_records (business_id, public_url, label, template_style)
+             VALUES ($1, $2, 'Main Menu QR', 'A4_POSTER')
+             ON CONFLICT (business_id) WHERE branch_id IS NULL DO NOTHING
+             RETURNING id, public_url, label, template_style, total_scans::TEXT AS total_scans`,
+            [tenant.businessId, publicUrl],
+          );
+          if (created.rows[0]) return created.rows[0];
+
+          // A concurrent request may have inserted the primary QR after our first lookup.
+          const raced = await client.query(
+            `SELECT id, public_url, label, template_style, total_scans::TEXT AS total_scans
+             FROM public.qr_records
+             WHERE business_id = $1 AND branch_id IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [tenant.businessId],
+          );
+          return raced.rows[0];
+        },
+        tenant.businessId,
+      );
+
+      if (!qr) throw new ServiceUnavailableError('QR record could not be created');
+      return {
+        success: true,
+        qr: {
+          ...qr,
+          payload: qr.public_url,
+          encoding: 'SVG',
+          svgUrl: '/api/v1/businesses/me/qr.svg',
+        },
+      };
+    },
+  );
+
+  app.get(
+    '/api/v1/businesses/me/qr.svg',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request, reply) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const businessResult = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query<{ slug: string; is_published: boolean }>(
+          'SELECT slug, is_published FROM public.businesses WHERE id = $1 AND deleted_at IS NULL',
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      const business = businessResult.rows[0];
+      if (!business) throw new NotFoundError('Business not found');
+      if (!business.is_published) {
+        throw new BadRequestError('Publish the digital menu before downloading its QR code');
+      }
+
+      const publicUrl = `https://amal.et/m/${business.slug}`;
+      const svg = createQrSvg(publicUrl);
+      return reply
+        .type('image/svg+xml; charset=utf-8')
+        .header('Content-Disposition', 'inline; filename="amal-menu-qr.svg"')
+        .header('Cache-Control', 'private, no-store')
+        .header('X-Content-Type-Options', 'nosniff')
+        .send(svg);
     },
   );
 
@@ -634,10 +1370,6 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       throw new NotImplementedError('Manual bank submission persistence will be activated in Phase 4.2/5');
     },
   );
-
-  app.get('/api/v1/businesses/me/qr', { preHandler: [requireAuth, requireBusinessEditor] }, async () => {
-    throw new NotImplementedError('Canonical QR retrieval will be activated in Phase 4.2/5');
-  });
 
   app.get('/api/v1/admin/tenants', { preHandler: [requireAuth, requireAdmin] }, async () => {
     throw new NotImplementedError('Admin tenant directory will be activated in Phase 4.2/5');

@@ -10,10 +10,139 @@ servers:
 paths:
   /auth/register:
     post:
-      summary: Register a new user (customer, new business owner tenant, or invite claim)
+      summary: Register a user and optionally create their first business with an OWNER membership
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password, fullName]
+              properties:
+                email: { type: string, format: email, maxLength: 200 }
+                password: { type: string, minLength: 8, maxLength: 128 }
+                fullName: { type: string, minLength: 1, maxLength: 120 }
+                createNewBusiness: { type: boolean, default: false }
+                businessName: { type: string, minLength: 2, maxLength: 120 }
+                categoryCode: { type: string, pattern: '^[A-Za-z0-9_-]+  /auth/login:
+    post:
+      summary: Authenticate via email/password or Google ID token (rate-limited)
       security: []
       responses:
-        '201': { description: Created session + user identity }
+        '200': { description: Access token + refresh token + memberships }
+        '401': { description: Invalid credentials }
+        '429': { description: Rate limit exceeded }
+  /auth/password-reset/request:
+    post:
+      summary: Request a password reset email (disabled until email delivery is configured)
+      security: []
+      responses:
+        '503': { description: Email delivery is not configured; no reset token is created }
+  /auth/logout:
+    post:
+      summary: Revoke active session token
+      responses:
+        '204': { description: Session revoked }
+  /public/m/{slug}:
+    get:
+      summary: Public zero-login mobile menu DTO (excludes qrScans, plans, owner PII)
+      security: []
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: lang
+          in: query
+          schema: { type: string, enum: [EN, AM, OM] }
+      responses:
+        '200': { description: PublicStorefrontDto }
+        '404': { description: Published storefront not found }
+  /businesses/me/profile:
+    patch:
+      summary: Update owner-scoped business profile, hours, and direct Telebirr/CBE details
+      responses:
+        '200': { description: Updated BusinessProfileDto }
+        '403': { description: Missing OWNER/MANAGER role or wrong tenant }
+  /businesses/me/categories:
+    get: { summary: List categories for authenticated tenant }
+    post: { summary: Create category }
+  /businesses/me/categories/{categoryId}:
+    patch: { summary: Update or reorder category }
+    delete: { summary: Soft-delete category }
+  /businesses/me/products:
+    get: { summary: List paginated products for authenticated tenant }
+    post: { summary: Create product (enforces checkLimit(MAX_PRODUCTS)) }
+  /businesses/me/products/{productId}:
+    patch: { summary: Edit product or toggle availability }
+    delete: { summary: Soft-delete product }
+  /businesses/me/media/upload-url:
+    post:
+      summary: Request signed private upload URL with MIME/size validation
+      responses:
+        '201': { description: Signed upload URL + mediaId }
+  /businesses/me/publish:
+    post:
+      summary: Publish a menu after at least one visible category and one available product exist
+      responses:
+        '200': { description: Published business and public menu URL }
+        '400': { description: Menu is incomplete }
+  /businesses/me/qr:
+    get:
+      summary: Get or create the canonical QR payload record for https://amal.et/m/<slug>
+      responses:
+        '200': { description: Canonical URL payload, QR metadata, and SVG download URL }
+  /businesses/me/qr.svg:
+    get:
+      summary: Generate and download a standalone SVG QR code for the published menu
+      responses:
+        '200': { description: image/svg+xml QR code }
+  /businesses/me/staff/invitations:
+    post: { summary: Invite staff member by email and role }
+  /businesses/me/staff/{membershipId}/revoke:
+    post: { summary: Immediately revoke staff membership and active tokens }
+  /businesses/me/subscriptions/bank-submissions:
+    post:
+      summary: Submit bank transfer receipt and reference (sets PENDING_REVIEW only; never auto-activates)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        '201': { description: PaymentSubmission created in PENDING_REVIEW }
+  /organizations:
+    get: { summary: List organizations where authenticated user holds ORG_ADMIN membership }
+    post: { summary: Create organization and branch hierarchy }
+  /admin/tenants:
+    get: { summary: Platform Admin metadata-only tenant directory (zero private sales/menus) }
+  /admin/payments/reviews/{submissionId}:
+    post: { summary: Manually approve or reject bank transfer receipt with audit log }
+  /admin/support-requests:
+    post: { summary: Request dual-controlled, time-limited read-only tenant support access }
+  /admin/support-requests/{requestId}/approve:
+    post: { summary: Approve support grant (enforces approver_user_id != requester_user_id) }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+ }
+                businessAddress: { type: string, minLength: 2, maxLength: 240 }
+                city: { type: string, minLength: 2, maxLength: 80, default: Jimma }
+                phone: { type: string, minLength: 5, maxLength: 32 }
+              allOf:
+                - if:
+                    properties:
+                      createNewBusiness: { const: true }
+                  then:
+                    required: [businessName, categoryCode, businessAddress, phone]
+      responses:
+        '201': { description: Created session, user identity, and optional unpublished business with OWNER membership }
+        '400': { description: Unknown or non-menu business category }
         '422': { description: Validation error }
   /auth/login:
     post:

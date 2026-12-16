@@ -1,0 +1,124 @@
+name: AMAL Backend CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "web-menu/**"
+      - "web-owner/**"
+      - "deploy/**"
+      - ".dockerignore"
+      - ".github/workflows/backend-ci.yml"
+  push:
+    branches:
+      - main
+      - "feature/**"
+    paths:
+      - "backend/**"
+      - "web-menu/**"
+      - "web-owner/**"
+      - "deploy/**"
+      - ".dockerignore"
+      - ".github/workflows/backend-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amal-backend-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: Backend typecheck, tests, and PostgreSQL migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: amal_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d amal_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate public mobile-web menu JavaScript
+        run: node --check ../web-menu/app.js
+
+      - name: Validate business owner portal JavaScript
+        run: node --check ../web-owner/app.js
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build and run test suite
+        run: npm test
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Apply all migrations to disposable PostgreSQL 16
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          for migration in db/migrations/*.sql; do
+            echo "Applying ${migration}"
+            psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file "${migration}"
+          done
+
+      - name: Verify PostgreSQL tenant isolation and least privilege
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file db/tests/postgres_security_smoke.sql
+
+      - name: Validate deployment configuration and build production images
+        working-directory: .
+        run: |
+          set -euo pipefail
+          cat > /tmp/amal-ci.env <<'EOF'
+          ACME_EMAIL=ci@example.invalid
+          DATABASE_URL=postgresql://amal_runtime:placeholder@127.0.0.1:5432/amal_ci?sslmode=require
+          MIGRATION_DATABASE_URL=postgresql://amal_migration:placeholder@127.0.0.1:5432/amal_ci?sslmode=require
+          JWT_ACCESS_SECRET=ci-only-placeholder-secret-at-least-32-characters
+          EOF
+          docker compose --env-file /tmp/amal-ci.env -f deploy/compose.yaml config --quiet
+          docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" -e ACME_EMAIL=ci@example.invalid caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          docker build --file deploy/Dockerfile.backend --tag amal-backend:ci .
+          docker build --file deploy/Dockerfile.web --tag amal-web:ci .
+          docker compose --env-file /tmp/amal-ci.env -f deploy/compose.yaml run --rm --no-deps migrate node --input-type=module -e "import('./dist/config/env.js').then(({loadConfig}) => { loadConfig({...process.env, DATABASE_URL: process.env.MIGRATION_DATABASE_URL}); console.log('Migration production environment is valid.'); })"
+
+      - name: Verify Node.js runtime pool against Neon validation (when configured)
+        env:
+          AMAL_NEON_RUNTIME_DATABASE_URL: ${{ secrets.AMAL_NEON_RUNTIME_DATABASE_URL }}
+        run: |
+          if [ -z "$AMAL_NEON_RUNTIME_DATABASE_URL" ]; then
+            echo "::notice::Skipping live Neon runtime integration; configure AMAL_NEON_RUNTIME_DATABASE_URL as a repository Actions secret to enable it."
+            exit 0
+          fi
+          node --test dist-test/test/neon-runtime.integration.test.js

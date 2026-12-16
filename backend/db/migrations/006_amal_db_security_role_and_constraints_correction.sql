@@ -48,8 +48,57 @@ CREATE OR REPLACE FUNCTION public.amal_user_has_role(target_business_id UUID, al
           AND m.status = 'ACTIVE'
           AND r.code = ANY(allowed_role_codes)
     );
-$$ LANGUAGE SQL STABLE SECURITY DEFINER
+$$ LANGUAGE SQL STABLE
 SET search_path = pg_catalog, public;
+
+-- Harden role/owner predicates used by RLS and explicitly scope function execution.
+CREATE OR REPLACE FUNCTION public.amal_is_business_owner(target_business_id UUID) RETURNS BOOLEAN AS $$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.businesses b
+        WHERE b.id = target_business_id
+          AND b.owner_user_id = public.amal_current_user_id()
+    );
+$$ LANGUAGE SQL STABLE
+SET search_path = pg_catalog, public;
+
+REVOKE ALL ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.amal_is_business_owner(UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) TO amal_app_runtime;
+GRANT EXECUTE ON FUNCTION public.amal_is_business_owner(UUID) TO amal_app_runtime;
+
+-- A verified owner must be able to read the newly created business before
+-- the first membership row exists. This also lets the owner predicate work
+-- under FORCE RLS without requiring a BYPASSRLS function owner.
+DROP POLICY IF EXISTS tenant_select_businesses ON public.businesses;
+CREATE POLICY tenant_select_businesses ON public.businesses
+    FOR SELECT USING (
+        owner_user_id = public.amal_current_user_id()
+        OR public.amal_is_active_member(id)
+        OR public.amal_has_active_support_grant(id)
+    );
+
+-- Permit initial owner membership creation without requiring a membership
+-- that does not exist yet. Only an owner, existing owner/org-admin, or
+-- independently verified platform admin can create or change memberships.
+CREATE POLICY memberships_insert_owner ON public.memberships
+    FOR INSERT WITH CHECK (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    );
+
+CREATE POLICY memberships_update_owner ON public.memberships
+    FOR UPDATE USING (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    )
+    WITH CHECK (
+        public.amal_is_business_owner(business_id)
+        OR public.amal_user_has_role(business_id, ARRAY['OWNER', 'ORG_ADMIN'])
+        OR public.amal_is_platform_admin()
+    );
 
 -- Product Categories: SELECT (member or support), INSERT/UPDATE (OWNER, MANAGER, ORG_ADMIN), DELETE (OWNER, ORG_ADMIN)
 CREATE POLICY categories_select ON public.product_categories
@@ -179,7 +228,75 @@ ALTER TABLE public.branches ADD CONSTRAINT uq_branches_biz_id UNIQUE (business_i
 ALTER TABLE public.suppliers DROP CONSTRAINT IF EXISTS uq_suppliers_biz_id;
 ALTER TABLE public.suppliers ADD CONSTRAINT uq_suppliers_biz_id UNIQUE (business_id, id);
 
--- Add composite foreign keys enforcing same-tenant consistency
+-- Add composite foreign keys enforcing same-tenant consistency.
+-- Fail closed before DDL if pre-existing orphan/cross-tenant references exist.
+-- Never delete or silently rewrite tenant records to make constraints pass.
+DO $$
+DECLARE
+    v_products BIGINT;
+    v_media BIGINT;
+    v_departments BIGINT;
+    v_purchase_orders BIGINT;
+    v_employees BIGINT;
+    v_qr_records BIGINT;
+BEGIN
+    SELECT count(*) INTO v_products
+    FROM public.products p
+    WHERE p.category_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.product_categories c
+          WHERE c.business_id = p.business_id AND c.id = p.category_id
+      );
+
+    SELECT count(*) INTO v_media
+    FROM public.product_media m
+    WHERE m.product_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.products p
+          WHERE p.business_id = m.business_id AND p.id = m.product_id
+      );
+
+    SELECT count(*) INTO v_departments
+    FROM public.departments d
+    WHERE d.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = d.business_id AND b.id = d.branch_id
+      );
+
+    SELECT count(*) INTO v_purchase_orders
+    FROM public.purchase_orders po
+    WHERE po.supplier_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.suppliers s
+          WHERE s.business_id = po.business_id AND s.id = po.supplier_id
+      );
+
+    SELECT count(*) INTO v_employees
+    FROM public.employees e
+    WHERE e.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = e.business_id AND b.id = e.branch_id
+      );
+
+    SELECT count(*) INTO v_qr_records
+    FROM public.qr_records qr
+    WHERE qr.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = qr.business_id AND b.id = qr.branch_id
+      );
+
+    IF v_products + v_media + v_departments + v_purchase_orders + v_employees + v_qr_records > 0 THEN
+        RAISE EXCEPTION
+            'AMAL tenant-integrity precheck failed: products=%, product_media=%, departments=%, purchase_orders=%, employees=%, qr_records=%',
+            v_products, v_media, v_departments, v_purchase_orders, v_employees, v_qr_records
+            USING HINT = 'Run a reviewed read-only inconsistency report, back up the database, and approve any row-level repair separately before retrying this migration.';
+    END IF;
+END
+$$;
+
 ALTER TABLE public.products DROP CONSTRAINT IF EXISTS fk_products_category_tenant;
 ALTER TABLE public.products ADD CONSTRAINT fk_products_category_tenant
     FOREIGN KEY (business_id, category_id) REFERENCES public.product_categories (business_id, id)
@@ -203,12 +320,12 @@ ALTER TABLE public.purchase_orders ADD CONSTRAINT fk_po_supplier_tenant
 ALTER TABLE public.employees DROP CONSTRAINT IF EXISTS fk_employees_branch_tenant;
 ALTER TABLE public.employees ADD CONSTRAINT fk_employees_branch_tenant
     FOREIGN KEY (business_id, branch_id) REFERENCES public.branches (business_id, id)
-    ON DELETE SET NULL;
+    ON DELETE SET NULL (branch_id);
 
 ALTER TABLE public.qr_records DROP CONSTRAINT IF EXISTS fk_qr_branch_tenant;
 ALTER TABLE public.qr_records ADD CONSTRAINT fk_qr_branch_tenant
     FOREIGN KEY (business_id, branch_id) REFERENCES public.branches (business_id, id)
-    ON DELETE SET NULL;
+    ON DELETE CASCADE;
 
 -- =========================================================================
 -- 4. SESSION, PASSWORD RESET, AND AUDIT RLS REINFORCEMENT

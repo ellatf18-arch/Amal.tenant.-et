@@ -1,0 +1,17 @@
+.git
+.github
+.idea
+.gradle
+.kotlin
+**/node_modules
+**/dist
+**/dist-test
+**/build
+**/.env
+**/.env.*
+!**/.env.example
+!deploy/.env.production.example
+deploy/.env.production
+local.properties
+debug.keystore
+app/google-services.json

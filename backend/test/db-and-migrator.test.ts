@@ -11,6 +11,22 @@ import { createStructuredLogger } from '../src/logging/logger.js';
 
 const silentLogger = createStructuredLogger('silent');
 
+const safeDbRole = {
+  current_user_name: 'amal_test_runtime',
+  session_user_name: 'amal_test_runtime',
+  current_role_is_superuser: false,
+  current_role_bypasses_rls: false,
+  current_role_can_create_database: false,
+  current_role_can_create_role: false,
+  current_role_can_replicate: false,
+  session_role_is_superuser: false,
+  session_role_bypasses_rls: false,
+  session_role_can_create_database: false,
+  session_role_can_create_role: false,
+  session_role_can_replicate: false,
+  session_role_has_privileged_membership: false,
+};
+
 test('PostgresDatabasePool handles unconfigured DB and transaction rollback safely', async () => {
   const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
   const unconfigured = new PostgresDatabasePool(cfg.database, silentLogger);
@@ -31,7 +47,10 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
       return {
         async query(text: string, params?: unknown[]) {
           executedQueries.push({ text, params });
-          if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 } as unknown as QueryResult;
+          }
+          if (text.includes('FROM public.users')) {
             return { rows: [{ id: params?.[0] ?? '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 } as unknown as QueryResult;
           }
           if (text.includes('SELECT 1 FROM public.memberships')) {
@@ -69,15 +88,17 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
     validBizId,
   );
 
-  assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1');
-  assert.equal(executedQueries[2]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
-  assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_user_id', $1, true)");
-  assert.deepEqual(executedQueries[3]?.params, [principal.userId]);
-  assert.equal(executedQueries[4]?.text, "SELECT set_config('app.current_business_id', $1, true)");
-  assert.deepEqual(executedQueries[4]?.params, [validBizId]);
-  assert.equal(executedQueries[5]?.text, 'SELECT id FROM businesses');
-  assert.equal(executedQueries[6]?.text, 'COMMIT');
+  assert.ok(executedQueries[0]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executedQueries[1]?.text, 'BEGIN');
+  assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_user_id', $1, true)");
+  assert.deepEqual(executedQueries[2]?.params, [principal.userId]);
+  assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
+  assert.deepEqual(executedQueries[3]?.params, [validBizId]);
+  assert.equal(executedQueries[4]?.text, 'SELECT id FROM public.users WHERE id = $1 AND deleted_at IS NULL');
+  assert.equal(executedQueries[5]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
+  assert.equal(executedQueries[6]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
+  assert.equal(executedQueries[7]?.text, 'SELECT id FROM businesses');
+  assert.equal(executedQueries[8]?.text, 'COMMIT');
   assert.equal(releasedWithError, false);
 
   // Error inside transaction triggers ROLLBACK
@@ -89,9 +110,48 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
       }),
     /simulated failure/,
   );
-  assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, 'ROLLBACK');
+  assert.ok(executedQueries[0]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executedQueries[1]?.text, 'BEGIN');
+  assert.equal(executedQueries[2]?.text, 'ROLLBACK');
   assert.equal(releasedWithError, true);
+});
+
+test('runtime pool rejects inherited privileged memberships and role switching', async () => {
+  const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+  for (const roleOverride of [
+    { session_role_has_privileged_membership: true },
+    { current_user_name: 'amal_escalated_role' },
+  ]) {
+    const executed: string[] = [];
+    const role = { ...safeDbRole, ...roleOverride };
+    const mockPool: PgPoolLike = {
+      async query<T extends Record<string, unknown>>() {
+        return { rows: [], rowCount: 0 } as unknown as QueryResult<T>;
+      },
+      async connect() {
+        return {
+          async query(text: string) {
+            executed.push(text);
+            if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+              return { rows: [role], rowCount: 1 } as unknown as QueryResult;
+            }
+            return { rows: [], rowCount: 0 } as unknown as QueryResult;
+          },
+          release() {},
+        } as never;
+      },
+      async end() {},
+    };
+    const db = new PostgresDatabasePool(
+      { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
+      silentLogger,
+      mockPool,
+    );
+
+    await assert.rejects(() => db.query('SELECT 1'), ServiceUnavailableError);
+    assert.equal(executed.length, 1);
+    assert.ok(executed[0]?.includes('pg_catalog.pg_has_role'));
+  }
 });
 
 test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in prod, and detect checksum drift', async () => {
@@ -110,6 +170,8 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
       '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
       '008_amal_least_privilege_grants_and_precheck_report.sql',
       '009_amal_final_security_hardening.sql',
+      '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
     ],
   );
   assert.equal(files[2]?.isDevSeed, true);
@@ -126,6 +188,9 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     async connect() {
       return {
         async query(text: string, params?: unknown[]) {
+          if (text.startsWith('SELECT version, filename, checksum_sha256 FROM public.schema_migrations')) {
+            return { rows: [...ledger.values()], rowCount: ledger.size } as unknown as QueryResult;
+          }
           if (text.startsWith('INSERT INTO public.schema_migrations') && params) {
             ledger.set(String(params[0]), {
               version: String(params[0]),
@@ -146,6 +211,7 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
     silentLogger,
     mockPool,
+    'migration',
   );
 
   // Production run skips 003_seed_dev.sql automatically
@@ -163,6 +229,8 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
+    '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
   ]);
   assert.deepEqual(firstRun.skippedDevSeed, ['003_seed_dev.sql']);
 
@@ -182,6 +250,8 @@ test('SQL migrations preserve 001-003, include 004 hardening, skip dev seeds in 
     '007_amal_db_fk_precheck_and_runtime_role_hardening.sql',
     '008_amal_least_privilege_grants_and_precheck_report.sql',
     '009_amal_final_security_hardening.sql',
+    '010_tighten_auth_column_update_grants.sql',
+      '011_one_primary_qr_record_per_business.sql',
   ]);
 
   // Refuses modified migration checksum instead of resetting schema
@@ -210,6 +280,9 @@ test('withTenantTransaction rejects identity and tenant spoofing when membership
     async connect() {
       return {
         async query(text: string) {
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 };
+          }
           if (text.includes('SELECT 1 FROM public.memberships')) {
             return { rows: [], rowCount: 0 };
           }
@@ -256,8 +329,14 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
     async connect() {
       return {
         async query(text: string) {
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 };
+          }
+          if (text.includes('SELECT id FROM public.users')) {
+            return { rows: [{ id: '11111111-1111-4111-8111-111111111111' }], rowCount: 1 };
+          }
           if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
-            return { rows: [{ is_platform_admin: false }], rowCount: 1 };
+            return { rows: [{ id: '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 };
           }
           return { rows: [], rowCount: 0 };
         },
@@ -287,6 +366,66 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
         async () => {},
         '22222222-2222-4222-8222-222222222222',
       ),
-    /Identity spoofing detected/i,
+    /platform-admin status does not match/i,
   );
+});
+
+
+test('withTenantTransaction refuses superuser and BYPASSRLS database connections before tenant lookups', async () => {
+  const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
+  const executed: string[] = [];
+  const unsafeRole = { ...safeDbRole, session_role_bypasses_rls: true };
+  const mockPool: PgPoolLike = {
+    async query() {
+      return { rows: [], rowCount: 0 } as unknown as QueryResult;
+    },
+    async connect() {
+      return {
+        async query(text: string) {
+          executed.push(text);
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [unsafeRole], rowCount: 1 };
+          }
+          return { rows: [], rowCount: 0 };
+        },
+        release() {},
+      } as never;
+    },
+    async end() {},
+  };
+
+  const db = new PostgresDatabasePool(
+    { ...cfg.database, url: 'postgresql://u:p@localhost:5432/amal', sslMode: 'disable' },
+    silentLogger,
+    mockPool,
+  );
+
+  await assert.rejects(
+    () =>
+      db.withTenantTransaction(
+        {
+          userId: '11111111-1111-4111-8111-111111111111',
+          email: 'owner@amal.et',
+          isPlatformAdmin: false,
+          sessionId: 'sess_unsafe_role',
+        },
+        async () => {},
+      ),
+    ServiceUnavailableError,
+  );
+
+  assert.ok(executed[0]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executed[1], 'ROLLBACK');
+  assert.equal(executed.some((sql) => sql.includes('set_config')), false);
+  assert.equal(executed.some((sql) => sql.includes('FROM public.users')), false);
+
+  // Direct pool queries (public menu/auth lookup paths) must enforce the same
+  // non-privileged connection boundary before executing application SQL.
+  executed.length = 0;
+  await assert.rejects(
+    () => db.query('SELECT id FROM public.businesses'),
+    ServiceUnavailableError,
+  );
+  assert.ok(executed[0]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executed.some((sql) => sql.includes('SELECT id FROM public.businesses')), false);
 });

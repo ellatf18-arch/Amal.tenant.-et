@@ -25,7 +25,7 @@ const DEMO_STOREFRONT = {
   ]
 };
 
-let state = { lang: "EN", category: "ALL", dietary: "ALL", query: "", lowData: false, storefront: DEMO_STOREFRONT };
+let state = { lang: "EN", category: "ALL", dietary: "ALL", query: "", lowData: false, storefront: DEMO_STOREFRONT, loadError: "" };
 
 function slugFromLocation() {
   const parts = window.location.pathname.split("/").filter(Boolean);
@@ -35,17 +35,77 @@ function slugFromLocation() {
   return params.get("slug") || "kebena-coffee";
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+}
+
+function localized(value, lang) {
+  const text = String(value ?? "");
+  return { [lang]: text, EN: text };
+}
+
+function normalizeApiStorefront(payload, lang) {
+  const source = payload && payload.storefront;
+  if (!payload || payload.success !== true || !source || !Array.isArray(source.categories) || !Array.isArray(source.products)) {
+    throw new Error("The menu service returned an unsupported response.");
+  }
+
+  const categories = new Map(source.categories.map(category => [
+    category.id,
+    category.name
+  ]));
+  const direct = source.directPayment || {};
+  const directPayments = [
+    ["Telebirr", direct.telebirr],
+    ["CBE Birr", direct.cbeBirr],
+    ["CBE Account", direct.cbeAccount]
+  ].filter(([, value]) => value).map(([provider, value]) => ({ provider, value }));
+
+  return {
+    slug: source.slug,
+    name: source.name,
+    tagline: localized(source.tagline, lang),
+    address: [source.location?.address, source.location?.city, source.location?.region, source.location?.country]
+      .filter(Boolean).join(", "),
+    isOpen: source.operations?.isOpen === true,
+    phone: source.contact?.phone || "",
+    whatsapp: String(source.contact?.whatsapp || "").replace(/[^0-9]/g, ""),
+    directPayments,
+    items: source.products.map(product => ({
+      id: product.id,
+      category: localized(categories.get(product.categoryId) || "", lang),
+      name: localized(product.name, lang),
+      desc: localized(product.description, lang),
+      priceEtb: Number(product.priceEtb),
+      dietary: product.dietaryTag || "NON_FASTING",
+      available: true
+    }))
+  };
+}
+
 async function loadStorefront() {
   const slug = slugFromLocation();
   document.getElementById("canonical-url").textContent = `https://amal.et/m/${slug}`;
-  const apiBase = window.AMAL_API_BASE || "";
+  const apiBase = String(window.AMAL_API_BASE || "").replace(/\/$/, "");
   if (apiBase) {
     try {
-      const res = await fetch(`${apiBase}/api/v1/public/m/${encodeURIComponent(slug)}?lang=${state.lang}`);
-      if (res.ok) state.storefront = await res.json();
-    } catch (_) {
-      // Fallback to demo preview payload only if API base fails
+      const res = await fetch(`${apiBase}/api/v1/public/m/${encodeURIComponent(slug)}?lang=${state.lang}`, {
+        headers: { accept: "application/json" }
+      });
+      if (!res.ok) throw new Error(`Menu unavailable (HTTP ${res.status}).`);
+      state.storefront = normalizeApiStorefront(await res.json(), state.lang);
+    } catch (error) {
+      state.storefront = null;
+      state.loadError = error instanceof Error ? error.message : "The menu could not be loaded.";
     }
+  } else if (slug !== DEMO_STOREFRONT.slug) {
+    state.storefront = null;
+    state.loadError = "The live menu service is not configured.";
+  } else {
+    state.storefront = DEMO_STOREFRONT;
+    state.loadError = "";
   }
   render();
 }
@@ -54,6 +114,24 @@ function render() {
   const t = UI_COPY[state.lang];
   const s = state.storefront;
   const badge = document.getElementById("status-badge");
+  const demoBadge = document.querySelector(".pill.demo");
+  if (demoBadge) demoBadge.classList.toggle("hidden", s !== DEMO_STOREFRONT);
+  if (!s) {
+    badge.textContent = "Unavailable";
+    badge.className = "pill closed";
+    document.getElementById("venue-name").textContent = "Menu unavailable";
+    document.getElementById("venue-tagline").textContent = state.loadError || "Please try again later.";
+    document.getElementById("venue-address").textContent = "";
+    document.getElementById("call-link").classList.add("hidden");
+    document.getElementById("wa-link").classList.add("hidden");
+    document.getElementById("category-chips").innerHTML = "";
+    document.getElementById("dietary-chips").innerHTML = "";
+    document.getElementById("menu-list").innerHTML = `<div class="empty-box"><p>${escapeHtml(state.loadError || "Menu unavailable")}</p></div>`;
+    document.getElementById("direct-pay-card").classList.add("hidden");
+    return;
+  }
+  document.getElementById("call-link").classList.toggle("hidden", !s.phone);
+  document.getElementById("wa-link").classList.toggle("hidden", !s.whatsapp);
   badge.textContent = s.isOpen ? t.open : t.closed;
   badge.className = `pill ${s.isOpen ? "open" : "closed"}`;
   document.getElementById("venue-name").textContent = s.name;
@@ -68,7 +146,7 @@ function render() {
 
   const cats = ["ALL", ...new Set(s.items.map(i => i.category[state.lang] || i.category.EN))];
   document.getElementById("category-chips").innerHTML = cats.map(c =>
-    `<button type="button" class="chip ${state.category === c ? "active" : ""}" data-cat="${c}">${c === "ALL" ? t.all : c}</button>`
+    `<button type="button" class="chip ${state.category === c ? "active" : ""}" data-cat="${escapeHtml(c)}">${escapeHtml(c === "ALL" ? t.all : c)}</button>`
   ).join("");
 
   const diets = [["ALL", t.allFoods], ["FASTING", t.fasting], ["NON_FASTING", t.nonFasting]];
@@ -94,7 +172,7 @@ function render() {
       const priceFmt = `ETB ${Number(i.priceEtb).toLocaleString("en-US")}`;
       const soldTag = !i.available ? `<span class="tag soldout">${t.soldOut}</span>` : "";
       const dietTag = i.dietary === "FASTING" ? `<span class="tag">${t.fasting}</span>` : "";
-      return `<article class="menu-card"><div><h3>${i.name[state.lang] || i.name.EN}</h3><p>${i.desc[state.lang] || i.desc.EN}</p>${soldTag}${dietTag}</div><div class="price">${priceFmt}</div></article>`;
+      return `<article class="menu-card"><div><h3>${escapeHtml(i.name[state.lang] || i.name.EN)}</h3><p>${escapeHtml(i.desc[state.lang] || i.desc.EN)}</p>${soldTag}${dietTag}</div><div class="price">${escapeHtml(priceFmt)}</div></article>`;
     }).join("");
   }
 
@@ -103,7 +181,9 @@ function render() {
     payCard.classList.remove("hidden");
     document.getElementById("direct-pay-title").textContent = t.payTitle;
     document.getElementById("direct-pay-note").textContent = t.payNote;
-    document.getElementById("direct-pay-list").innerHTML = s.directPayments.map(p => `<li><strong>${p.provider}:</strong> ${p.value}</li>`).join("");
+    document.getElementById("direct-pay-list").innerHTML = s.directPayments.map(p => `<li><strong>${escapeHtml(p.provider)}:</strong> ${escapeHtml(p.value)}</li>`).join("");
+  } else {
+    payCard.classList.add("hidden");
   }
 
   document.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { state.category = b.dataset.cat; render(); });
@@ -116,7 +196,7 @@ document.querySelectorAll(".lang-switch button").forEach(btn => {
     btn.classList.add("active");
     state.lang = btn.dataset.lang;
     state.category = "ALL";
-    render();
+    loadStorefront();
   };
 });
 document.getElementById("search-input").oninput = e => { state.query = e.target.value; render(); };
