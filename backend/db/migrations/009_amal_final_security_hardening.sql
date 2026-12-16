@@ -68,6 +68,42 @@ REVOKE ALL ON FUNCTION public.amal_detect_inconsistent_records() FROM PUBLIC;
 -- =========================================================================
 -- 2. PUBLIC DIGITAL-MENU READ POLICIES
 -- =========================================================================
+-- Public business details are exposed only through this explicit projection.
+-- Do not add a public SELECT policy to the businesses base table: it contains
+-- owner and operational fields that must remain tenant-scoped.
+CREATE OR REPLACE VIEW public.public_storefronts AS
+SELECT
+    b.id AS business_id,
+    b.slug,
+    b.name,
+    b.tagline_en,
+    b.tagline_am,
+    b.tagline_om,
+    bc.code AS category_code,
+    bc.name_en AS category_en,
+    bc.name_am AS category_am,
+    bc.name_om AS category_om,
+    b.city,
+    b.address,
+    b.opening_hours,
+    b.is_open,
+    b.phone,
+    b.whatsapp_handle,
+    b.telegram_handle,
+    b.cover_image_url,
+    b.logo_url,
+    b.direct_telebirr_number,
+    b.direct_cbe_birr_number,
+    b.direct_cbe_account,
+    b.direct_bank_notes,
+    b.region,
+    b.country
+FROM public.businesses b
+JOIN public.business_categories bc ON bc.id = b.category_id
+WHERE b.is_published = TRUE AND b.deleted_at IS NULL;
+
+GRANT SELECT ON public.public_storefronts TO amal_app_runtime;
+
 -- Public menu reads expose only published, non-deleted tenant catalog rows.
 -- The API still selects an explicit public DTO; RLS is the row boundary.
 DROP POLICY IF EXISTS tenant_select_businesses ON public.businesses;
@@ -76,7 +112,6 @@ CREATE POLICY tenant_select_businesses ON public.businesses
         owner_user_id = public.amal_current_user_id()
         OR public.amal_is_active_member(id)
         OR public.amal_has_active_support_grant(id)
-        OR (is_published = TRUE AND deleted_at IS NULL)
     );
 
 CREATE POLICY categories_public_menu_select ON public.product_categories
