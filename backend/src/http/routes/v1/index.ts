@@ -109,6 +109,11 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       '/api/v1/auth/logout',
       '/api/v1/public/m/:slug',
       '/api/v1/businesses/me/profile',
+      '/api/v1/businesses/me/categories',
+      '/api/v1/businesses/me/products',
+      '/api/v1/businesses/me/publish',
+      '/api/v1/businesses/me/qr',
+      '/api/v1/businesses/me/qr.svg',
     ],
     plannedRoutesFile: 'backend/api/openapi.v1.yaml',
   }));
