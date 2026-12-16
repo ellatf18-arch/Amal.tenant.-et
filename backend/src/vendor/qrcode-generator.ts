@@ -2238,3 +2238,22 @@ const createDataURL = function(width, height, getPixel) {
 export default qrcode;
 
 export const stringToBytes = qrcode.stringToBytes;
+
+
+export interface QrCodeInstance {
+  addData(data: string, mode?: string): void;
+  make(): void;
+  createSvgTag(options?: {
+    cellSize?: number;
+    margin?: number;
+    scalable?: boolean;
+    alt?: string | { text?: string; id?: string };
+    title?: string | { text?: string; id?: string };
+  }): string;
+  getModuleCount(): number;
+}
+
+export const createQrCode = qrcode as unknown as (
+  typeNumber: number,
+  errorCorrectionLevel: 'L' | 'M' | 'Q' | 'H',
+) => QrCodeInstance;
