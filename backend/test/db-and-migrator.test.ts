@@ -49,7 +49,7 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
           if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
             return { rows: [safeDbRole], rowCount: 1 } as unknown as QueryResult;
           }
-          if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
+          if (text.includes('FROM public.users')) {
             return { rows: [{ id: params?.[0] ?? '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 } as unknown as QueryResult;
           }
           if (text.includes('SELECT 1 FROM public.memberships')) {
@@ -281,8 +281,11 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
           if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
             return { rows: [safeDbRole], rowCount: 1 };
           }
+          if (text.includes('SELECT id FROM public.users')) {
+            return { rows: [{ id: '11111111-1111-4111-8111-111111111111' }], rowCount: 1 };
+          }
           if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
-            return { rows: [{ is_platform_admin: false }], rowCount: 1 };
+            return { rows: [{ id: '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 };
           }
           return { rows: [], rowCount: 0 };
         },
