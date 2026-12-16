@@ -574,6 +574,21 @@ BEGIN
     RAISE EXCEPTION 'Business owner could not create the canonical menu QR payload';
   END IF;
 
+  BEGIN
+    INSERT INTO public.qr_records
+      (business_id, public_url, label, template_style)
+    VALUES (
+      '20000000-0000-4000-8000-000000000003',
+      'https://amal.et/m/new-owner-smoke',
+      'Duplicate Main QR',
+      'A4_POSTER'
+    );
+    RAISE EXCEPTION 'A business created more than one primary QR record';
+  EXCEPTION
+    WHEN unique_violation THEN
+      NULL;
+  END;
+
   -- A support agent cannot approve their own request.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
   UPDATE public.support_requests
