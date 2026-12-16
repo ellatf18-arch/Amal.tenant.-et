@@ -8,6 +8,12 @@ VALUES
   ('10000000-0000-4000-8000-000000000002', 'tenant-b@example.test', 'Tenant B'),
   ('10000000-0000-4000-8000-000000000003', 'tenant-a-staff@example.test', 'Tenant A Staff');
 
+INSERT INTO public.users (id, email, full_name, is_platform_admin)
+VALUES
+  ('10000000-0000-4000-8000-000000000005', 'platform-admin@example.test', 'Platform Admin', TRUE),
+  ('10000000-0000-4000-8000-000000000006', 'support-agent@example.test', 'Support Agent', FALSE),
+  ('10000000-0000-4000-8000-000000000007', 'expired-support@example.test', 'Expired Support', FALSE);
+
 INSERT INTO public.businesses
   (id, owner_user_id, category_id, slug, name, address, phone)
 VALUES
@@ -19,6 +25,23 @@ VALUES
    '10000000-0000-4000-8000-000000000002',
    (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
    'tenant-b-smoke', 'Tenant B Business', 'Jimma', '+251900000002');
+
+INSERT INTO public.support_requests
+  (id, business_id, requester_user_id, approver_user_id, reason, duration_minutes, status, approved_at, expires_at)
+VALUES
+  ('60000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000001',
+   '10000000-0000-4000-8000-000000000006',
+   NULL, 'CI dual-approval test', 30, 'PENDING_APPROVAL', NULL, NULL),
+  ('60000000-0000-4000-8000-000000000002',
+   '20000000-0000-4000-8000-000000000001',
+   '10000000-0000-4000-8000-000000000007',
+   '10000000-0000-4000-8000-000000000005',
+   'CI expired-grant test', 30, 'ACTIVE', now() - interval '2 hours', now() - interval '1 hour'),
+  ('60000000-0000-4000-8000-000000000003',
+   '20000000-0000-4000-8000-000000000001',
+   '10000000-0000-4000-8000-000000000005',
+   NULL, 'CI admin self-approval denial test', 30, 'PENDING_APPROVAL', NULL, NULL);
 
 INSERT INTO public.product_categories (id, business_id, name_en)
 VALUES
@@ -376,6 +399,82 @@ BEGIN
     WHEN insufficient_privilege THEN
       NULL;
   END;
+  -- A support agent cannot approve their own request.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
+  UPDATE public.support_requests
+  SET approver_user_id = '10000000-0000-4000-8000-000000000006',
+      status = 'ACTIVE',
+      approved_at = now(),
+      expires_at = now() + interval '30 minutes'
+  WHERE id = '60000000-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Support requester self-approved their own support grant';
+  END IF;
+
+  -- A platform admin cannot approve their own support request either.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000005', true);
+  UPDATE public.support_requests
+  SET approver_user_id = '10000000-0000-4000-8000-000000000005',
+      status = 'ACTIVE',
+      approved_at = now(),
+      expires_at = now() + interval '30 minutes'
+  WHERE id = '60000000-0000-4000-8000-000000000003';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Platform admin self-approved their own support grant';
+  END IF;
+
+  -- A different platform admin may approve the support agent's request.
+  UPDATE public.support_requests
+  SET approver_user_id = '10000000-0000-4000-8000-000000000005',
+      status = 'ACTIVE',
+      approved_at = now(),
+      expires_at = now() + interval '30 minutes'
+  WHERE id = '60000000-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'Independent platform admin could not approve support request';
+  END IF;
+
+  -- The approved support agent can read only the granted business and its menu.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
+  SELECT count(*) INTO v_businesses
+  FROM public.businesses
+  WHERE id IN (
+    '20000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000002'
+  );
+  IF v_businesses <> 1 THEN
+    RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_businesses;
+  END IF;
+
+  SELECT count(*) INTO v_products
+  FROM public.products
+  WHERE id IN (
+    '40000000-0000-4000-8000-000000000001',
+    '40000000-0000-4000-8000-000000000002'
+  );
+  IF v_products <> 1 THEN
+    RAISE EXCEPTION 'Support agent must read only the granted business menu; saw %', v_products;
+  END IF;
+
+  UPDATE public.products
+  SET name_en = 'SUPPORT_WRITE_MUST_FAIL'
+  WHERE id = '40000000-0000-4000-8000-000000000001';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Read-only support agent modified tenant product';
+  END IF;
+
+  -- An expired support grant must not expose the business.
+  PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000007', true);
+  SELECT count(*) INTO v_businesses
+  FROM public.businesses
+  WHERE id = '20000000-0000-4000-8000-000000000001';
+  IF v_businesses <> 0 THEN
+    RAISE EXCEPTION 'Expired support grant still exposes tenant business';
+  END IF;
 END
 $$;
 
