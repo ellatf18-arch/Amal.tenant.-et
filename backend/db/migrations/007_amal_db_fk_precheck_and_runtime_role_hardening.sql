@@ -1,76 +1,50 @@
--- AMAL 2027 — PostgreSQL 16+ Additive Migration 007
--- Pre-check and cleanup for foreign key consistency and runtime role hardening.
+-- AMAL 2027 — PostgreSQL 16+ Migration 007
+-- Non-destructive FK precheck and runtime-role hardening.
+-- This migration MUST NOT delete or silently modify tenant business records.
+--
+-- Inconsistent rows are reported by migration 008's
+-- public.amal_detect_inconsistent_records() function. Resolve any reported
+-- rows through a separately reviewed, backup-protected data repair before
+-- applying composite foreign-key constraints in migration 006/this release.
 
 -- =========================================================================
--- 1. DATA INTEGRITY PRE-CHECKS & ORPHAN CLEANUP BEFORE COMPOSITE FK ENFORCEMENT
+-- 1. RUNTIME ROLE: ENFORCE NON-PRIVILEGED GROUP-ROLE ATTRIBUTES
 -- =========================================================================
 DO $$
 BEGIN
-    -- Clean up orphan products referencing non-existent categories within the same business
-    DELETE FROM public.products p
-    WHERE NOT EXISTS (
-        SELECT 1 FROM public.product_categories c
-        WHERE c.business_id = p.business_id AND c.id = p.category_id
-    );
-
-    -- Clean up orphan product media referencing non-existent products
-    DELETE FROM public.product_media m
-    WHERE NOT EXISTS (
-        SELECT 1 FROM public.products pr
-        WHERE pr.business_id = m.business_id AND pr.id = m.product_id
-    );
-
-    -- Clean up orphan departments referencing non-existent branches
-    DELETE FROM public.departments d
-    WHERE NOT EXISTS (
-        SELECT 1 FROM public.branches b
-        WHERE b.business_id = d.business_id AND b.id = d.branch_id
-    );
-
-    -- Clean up orphan purchase orders referencing non-existent suppliers
-    DELETE FROM public.purchase_orders po
-    WHERE NOT EXISTS (
-        SELECT 1 FROM public.suppliers s
-        WHERE s.business_id = po.business_id AND s.id = po.supplier_id
-    );
-
-    -- Nullify branch_id for employees referencing non-existent branches
-    UPDATE public.employees e
-    SET branch_id = NULL
-    WHERE branch_id IS NOT NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM public.branches b
-          WHERE b.business_id = e.business_id AND b.id = e.branch_id
-      );
-
-    -- Nullify branch_id for qr_records referencing non-existent branches
-    UPDATE public.qr_records qr
-    SET branch_id = NULL
-    WHERE branch_id IS NOT NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM public.branches b
-          WHERE b.business_id = qr.business_id AND b.id = qr.branch_id
-      );
-END
-$$;
-
--- =========================================================================
--- 2. RUNTIME ROLE LEAST-PRIVILEGE GRANTS & VERIFICATION HELPER
--- =========================================================================
--- Ensure amal_app_runtime role exists and has DML privileges without DDL or superuser rights
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'amal_app_runtime') THEN
-        CREATE ROLE amal_app_runtime NOLOGIN INHERIT;
+    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'amal_app_runtime') THEN
+        CREATE ROLE amal_app_runtime
+            NOLOGIN
+            NOINHERIT
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOREPLICATION
+            NOBYPASSRLS;
+    ELSE
+        ALTER ROLE amal_app_runtime
+            NOLOGIN
+            NOINHERIT
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOREPLICATION
+            NOBYPASSRLS;
     END IF;
 END
 $$;
 
 GRANT USAGE ON SCHEMA public TO amal_app_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO amal_app_runtime;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO amal_app_runtime;
 
--- Helper to inspect current runtime security connection context
+-- Do not grant blanket table privileges or broad default privileges here.
+-- Migration 008 owns the explicit, table-by-table runtime privilege matrix.
+
+-- =========================================================================
+-- 2. OPTIONAL CONNECTION-CONTEXT DIAGNOSTIC
+-- =========================================================================
+-- This reports connection metadata only. It is not an authentication or
+-- authorization primitive; app.* GUC values are caller-controlled unless
+-- established by a trusted server-side transaction boundary.
 CREATE OR REPLACE FUNCTION public.amal_runtime_security_context()
 RETURNS TABLE (
     db_current_user TEXT,
@@ -83,5 +57,8 @@ RETURNS TABLE (
         session_user::TEXT,
         NULLIF(current_setting('app.current_user_id', true), '')::TEXT,
         NULLIF(current_setting('app.current_business_id', true), '')::TEXT;
-$$ LANGUAGE SQL STABLE SECURITY DEFINER
+$$ LANGUAGE SQL STABLE
 SET search_path = pg_catalog, public;
+
+REVOKE ALL ON FUNCTION public.amal_runtime_security_context() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.amal_runtime_security_context() FROM amal_app_runtime;
