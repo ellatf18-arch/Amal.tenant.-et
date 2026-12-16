@@ -235,52 +235,51 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   app.post('/api/v1/auth/register', async (request) => {
     const body = parseWithSchema(registerBodySchema, request.body, 'body');
 
-    // Check if email already exists
+    const email = body.email.toLowerCase().trim();
     const existing = await deps.db.query<{ id: string }>(
-      'SELECT id FROM public.users WHERE email = $1',
-      [body.email.toLowerCase().trim()],
+      'SELECT id FROM public.amal_auth_lookup_user_by_email($1)',
+      [email],
     );
     if (existing.rowCount && existing.rowCount > 0) {
       throw new BadRequestError('Email address is already registered');
     }
 
     const passwordHash = await hashPassword(body.password);
-    const userRes = await deps.db.query<{ id: string; email: string; full_name: string; is_platform_admin: boolean }>(
-      `INSERT INTO public.users (email, password_hash, full_name, auth_provider)
-       VALUES ($1, $2, $3, 'EMAIL')
-       RETURNING id, email, full_name, is_platform_admin`,
-      [body.email.toLowerCase().trim(), passwordHash, body.fullName.trim()],
-    );
-
-    const user = userRes.rows[0];
-    if (!user) {
-      throw new BadRequestError('Failed to create user account');
-    }
-
-    // Create session in auth_sessions with token hash
+    const userId = crypto.randomUUID();
     const sessionId = crypto.randomUUID();
     const expiresAt = new Date(Date.now() + jwtTtlSeconds * 1000);
-
     const accessToken = signJwt(
-      {
-        sub: user.id,
-        email: user.email,
-        isPlatformAdmin: user.is_platform_admin,
-        sessionId,
-      },
+      { sub: userId, email, isPlatformAdmin: false, sessionId },
       jwtSecret,
       jwtIssuer,
       jwtAudience,
       jwtTtlSeconds,
     );
-
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
-    );
+    const user = await deps.db.withNewUserTransaction(userId, async (client) => {
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        full_name: string;
+        is_platform_admin: boolean;
+      }>(
+        `INSERT INTO public.users (id, email, password_hash, full_name, auth_provider)
+         VALUES ($1, $2, $3, $4, 'EMAIL')
+         RETURNING id, email, full_name, is_platform_admin`,
+        [userId, email, passwordHash, body.fullName.trim()],
+      );
+      const createdUser = userRes.rows[0];
+      if (!createdUser) {
+        throw new BadRequestError('Failed to create user account');
+      }
+      await client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, userId, tokenHash, expiresAt, request.ip],
+      );
+      return createdUser;
+    });
 
     await deps.audit.record({
       actorUserId: user.id,
