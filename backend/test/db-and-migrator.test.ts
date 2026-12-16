@@ -70,7 +70,7 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
   );
 
   assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1');
+  assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
   assert.equal(executedQueries[2]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
   assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_user_id', $1, true)");
   assert.deepEqual(executedQueries[3]?.params, [principal.userId]);
@@ -287,6 +287,6 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
         async () => {},
         '22222222-2222-4222-8222-222222222222',
       ),
-    /Identity spoofing detected/i,
+    /platform-admin status does not match/i,
   );
 });
