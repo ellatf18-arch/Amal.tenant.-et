@@ -112,3 +112,17 @@ Both `amal_app` and `amal_aistudio_app` have SELECT, INSERT, UPDATE, and DELETE 
 ## Corrected execution decision
 
 Do not connect the current backend to this staging branch by merely setting `DATABASE_URL`. The table and identity model are incompatible. Do not attempt to reconcile this by renaming tables, adding columns, or replaying repository migrations against this database. First establish which application revision created the staging database, then choose one authoritative schema lineage and plan a tested, data-preserving migration or a clean disposable database for the current repository schema.
+
+
+## Code hardening added to this feature branch (verification pending)
+
+The following narrowly scoped changes were committed after the read-only audit:
+
+1. `backend/src/security/authVerifier.ts`
+   - Google ID tokens now require RS256 and a `kid`, verify the signature against Google's published JWKS, and validate issuer, audience, authorized party, expiry, issue time, subject, email, and `email_verified`.
+   - Google signing keys are cached according to the HTTP cache-control max-age with bounded TTL and a network timeout.
+   - Session verification now rejects a missing, empty, or mismatched stored token hash.
+2. `backend/src/db/migrator.ts`
+   - Migration loading now rejects duplicate three-digit version numbers before attempting to execute any migration.
+
+These changes have been committed to the feature branch but are **not yet confirmed by a successful CI run or dedicated security tests**. They do not resolve the staging schema lineage mismatch, and they do not authorize migration execution against the inspected Neon branch.
