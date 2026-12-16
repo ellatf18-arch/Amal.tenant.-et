@@ -109,3 +109,7 @@ The feature branch now includes a provider-neutral Docker deployment package und
 The backend CI workflow now triggers when web-owner/ or deploy/ changes, validates the Compose model and Caddyfile, and builds both production container images. The first run containing these new steps must pass before container packaging is considered verified.
 
 This package does not select a hosting provider, create a server, configure DNS, connect a production database, or deploy the application. The old Neon schema lineage remains unsuitable as a cutover target. Production remains NO-GO until the live Neon runtime test, fresh-schema migration rehearsal, verified email delivery decision, deployed-domain E2E tests, and operational checks pass.
+
+## Container deployment CI result
+
+GitHub Actions run #288 (run ID 49927278741, commit 0eafc8819f0567389b62563740a4e73790c563d3) completed successfully. It passed the backend checks, JavaScript checks for both web clients, migrations 001–011 on disposable PostgreSQL 16, tenant/security smoke tests, Compose configuration validation, Caddyfile validation, and production backend/web Docker image builds. The optional live Neon integration remained skipped because AMAL_NEON_RUNTIME_DATABASE_URL was not configured. The later change to the root Docker ignore file and its workflow trigger is being validated separately; it does not change application code or deployment routing.
