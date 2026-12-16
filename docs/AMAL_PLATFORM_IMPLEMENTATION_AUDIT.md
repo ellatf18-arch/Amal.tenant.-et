@@ -224,3 +224,28 @@ This section supersedes the earlier proposed remediation wording in Section 10 w
 5. Reconcile the existing Neon schema mismatch separately. Do not connect or migrate either existing Neon branch.
 
 **Current decision:** migration work is being corrected on the feature branch; Neon remains untouched, Phase 4.2 remains NO-GO, and no merge or deployment is authorized.
+
+
+## 12. Clean Neon PostgreSQL 18 validation (2026-12-17)
+
+A separate Free-plan Neon project was created specifically for validation, leaving the previously connected `my-neon-project` and both of its existing branches untouched.
+
+- Validation project: `amal-clean-validation` (`flat-wave-45431158`)
+- PostgreSQL: 18.7, region `aws-us-east-1`
+- Compute: 0.25 CU min/max, scale-to-zero timeout set to zero
+- Default branch `amal-validation` remains empty and unchanged.
+- Non-default branch `migration-validation-2` (`br-calm-dust-am6dcfog`) was used for schema validation.
+- A first validation attempt showed that Neon does not allow the project owner to ALTER ROLE attributes that require SUPERUSER. Migration 007 was changed to validate that the runtime role already exists and is non-login/non-superuser/non-createdb/non-createrole/non-replication/non-BYPASSRLS, without attempting privileged role changes.
+- The complete current migration chain 001–009 then applied successfully to the PostgreSQL 18 validation branch.
+- A temporary login probe role was created only on that non-default validation branch, granted membership in `amal_app_runtime`, and used to exercise the runtime privilege/RLS paths because Neon’s SQL proxy rejects `SET ROLE` even when membership exists.
+- The live PostgreSQL 18 smoke test passed: owner bootstrap before membership, tenant A business/menu isolation from tenant B, cross-tenant writes returning zero rows, tenant A membership creation for its own business, and denial of membership creation in tenant B. The runtime role was verified as `NOBYPASSRLS`.
+- GitHub Actions also passed against PostgreSQL 16 after the managed-role migration correction (run `49910475923` for commit `01ecb7fe07dd74f90f2d8338a0c9b01a00a9d0d9`): typecheck, unit tests, migration application 001–009, and PostgreSQL smoke test all succeeded.
+
+### Remaining gates
+
+1. Extend the PostgreSQL tests for support-grant approvals, platform-admin actions, auth session issuance/revocation, password-reset single-use, and pool-context isolation.
+2. Review the public storefront view's exact exposed fields and the caller-controlled custom GUC trust boundary before Phase 4.2 approval.
+3. Reconcile the existing Neon schema lineage only through a separately reviewed migration/backup/cutover plan. Do not replay this chain against the existing project.
+4. Keep the PR draft until all tests and schema reviews are complete. No merge, production migration, or deployment has occurred.
+
+**Current decision:** clean validation migrations are now passing on PostgreSQL 16 CI and PostgreSQL 18 Neon. Phase 4.2 is improved but remains NO-GO pending the remaining security tests and public-view/authentication trust-boundary review.
