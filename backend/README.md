@@ -14,6 +14,9 @@ npm --prefix backend run dev
 
 Run database migrations against a configured PostgreSQL/Neon instance (never runs dev seeds when `NODE_ENV=production`):
 
+- `DATABASE_URL`: application runtime login role; must be non-privileged and `NOBYPASSRLS`.
+- `MIGRATION_DATABASE_URL`: separate privileged migration connection used only by the migration CLI. Do not provide it to the running API process.
+
 ```bash
 npm --prefix backend run db:migrate
 ```
