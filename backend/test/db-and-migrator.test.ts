@@ -87,8 +87,8 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
     validBizId,
   );
 
-  assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.ok(executedQueries[1]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.ok(executedQueries[0]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executedQueries[1]?.text, 'BEGIN');
   assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_user_id', $1, true)");
   assert.deepEqual(executedQueries[2]?.params, [principal.userId]);
   assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
@@ -109,8 +109,9 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
       }),
     /simulated failure/,
   );
-  assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, 'ROLLBACK');
+  assert.ok(executedQueries[0]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executedQueries[1]?.text, 'BEGIN');
+  assert.equal(executedQueries[2]?.text, 'ROLLBACK');
   assert.equal(releasedWithError, true);
 });
 
@@ -364,9 +365,8 @@ test('withTenantTransaction refuses superuser and BYPASSRLS database connections
     ServiceUnavailableError,
   );
 
-  assert.equal(executed[0], 'BEGIN');
-  assert.ok(executed[1]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
-  assert.equal(executed[2], 'ROLLBACK');
+  assert.ok(executed[0]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executed[1], 'ROLLBACK');
   assert.equal(executed.some((sql) => sql.includes('set_config')), false);
   assert.equal(executed.some((sql) => sql.includes('FROM public.users')), false);
 });
