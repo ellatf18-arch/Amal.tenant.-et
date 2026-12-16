@@ -380,3 +380,20 @@ Implemented on the feature branch:
 - Expanded PostgreSQL smoke coverage for runtime self-registration, business creation, initial OWNER membership, category/product creation, publishing, canonical QR record insertion, dual-controlled support approval, read-only support scope and expired-grant denial.
 
 The business onboarding and menu API code has typechecked in an earlier CI run; the latest expanded integration workflow is still running. No production database, merge or deployment has been touched.
+
+
+## 19. Lightweight owner portal
+
+Added `web-owner/`, a framework-free mobile-responsive business workspace that consumes the new API endpoints:
+
+- Owner registration and sign-in; registration creates the first business.
+- Category creation/removal with EN/AM/OM names.
+- Product creation, editing, availability and soft deletion with ETB pricing.
+- Menu publishing and QR SVG retrieval/download.
+- Access token stored only in browser `sessionStorage`, not persistent local storage.
+- Dynamic labels and product data are written with DOM `textContent`, not interpolated into HTML.
+- Added a CI JavaScript syntax check for the owner portal.
+
+The customer storefront now defaults to `https://api.amal.et` while still allowing a staging override. Both static apps need hosting rewrites: `/m/:slug` to `web-menu/index.html` and `/owner/` to `web-owner/index.html`.
+
+**Remaining product gates:** product image upload, direct-payment profile editing, password-reset email delivery, public hosting rewrites/DNS, and end-to-end live browser testing after API deployment.
