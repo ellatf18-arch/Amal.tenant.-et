@@ -210,7 +210,8 @@ This section supersedes the earlier proposed remediation wording in Section 10 w
 - CI now provisions a disposable PostgreSQL 16 service.
 - CI applies the complete repository migration chain 001–009 in order.
 - CI runs `backend/db/tests/postgres_security_smoke.sql`, which checks runtime-role attributes, restricted account-column privileges, diagnostic function denial, forced RLS, cross-tenant business read isolation, cross-tenant update denial, and owner-authorized membership creation.
-- The GitHub Actions run triggered for the migration/CI changes is pending/in progress at the time of this report. No successful PostgreSQL run is claimed yet.
+- GitHub Actions run `49908995260` for commit `1a6a4b07c41b683d16ea8f0e3a118616b19c1445` **passed**: PostgreSQL 16 initialized, all migrations 001–009 applied, and the initial real-PostgreSQL privilege/tenant smoke test passed. Backend typecheck and unit suite also passed.
+- After that successful run, owner-before-membership bootstrap was added, owner/role helper functions were changed to invoker-scoped, and the smoke test was expanded to cover owner bootstrap, cross-tenant membership denial, and cross-tenant menu-category isolation. A new run for the expanded tests is pending/in progress; the earlier pass does not validate these later changes.
 
 ### Remaining release blockers
 
