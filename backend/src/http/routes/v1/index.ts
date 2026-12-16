@@ -312,11 +312,8 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       password_hash: string | null;
       full_name: string;
       is_platform_admin: boolean;
-      deleted_at: Date | null;
     }>(
-      `SELECT id, email, password_hash, full_name, is_platform_admin, deleted_at
-       FROM public.users
-       WHERE email = $1 AND deleted_at IS NULL`,
+      'SELECT id, email, password_hash, full_name, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
       [body.email.toLowerCase().trim()],
     );
 
@@ -355,10 +352,12 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
 
     const tokenHash = crypto.createHash('sha256').update(accessToken).digest('hex');
 
-    await deps.db.query(
-      `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
-       VALUES ($1, $2, $3, $4, $5)`,
-      [sessionId, user.id, tokenHash, expiresAt, request.ip],
+    await deps.db.withUserTransaction(user.id, (client) =>
+      client.query(
+        `INSERT INTO public.auth_sessions (id, user_id, token_hash, expires_at, source_ip)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [sessionId, user.id, tokenHash, expiresAt, request.ip],
+      ),
     );
 
     await deps.audit.record({
