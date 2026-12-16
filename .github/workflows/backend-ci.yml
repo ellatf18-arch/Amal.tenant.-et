@@ -87,3 +87,13 @@ jobs:
           PGPASSWORD: postgres
         run: |
           psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file db/tests/postgres_security_smoke.sql
+
+      - name: Verify Node.js runtime pool against Neon validation (when configured)
+        env:
+          AMAL_NEON_RUNTIME_DATABASE_URL: ${{ secrets.AMAL_NEON_RUNTIME_DATABASE_URL }}
+        run: |
+          if [ -z "$AMAL_NEON_RUNTIME_DATABASE_URL" ]; then
+            echo "::notice::Skipping live Neon runtime integration; configure AMAL_NEON_RUNTIME_DATABASE_URL as a repository Actions secret to enable it."
+            exit 0
+          fi
+          node --test dist-test/test/neon-runtime.integration.test.js
