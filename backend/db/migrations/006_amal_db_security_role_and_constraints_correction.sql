@@ -179,7 +179,57 @@ ALTER TABLE public.branches ADD CONSTRAINT uq_branches_biz_id UNIQUE (business_i
 ALTER TABLE public.suppliers DROP CONSTRAINT IF EXISTS uq_suppliers_biz_id;
 ALTER TABLE public.suppliers ADD CONSTRAINT uq_suppliers_biz_id UNIQUE (business_id, id);
 
--- Add composite foreign keys enforcing same-tenant consistency
+-- Add composite foreign keys enforcing same-tenant consistency.
+-- Fail closed before DDL if pre-existing orphan/cross-tenant references exist.
+-- Never delete or silently rewrite tenant records to make constraints pass.
+DO $
+DECLARE
+    v_products BIGINT;
+    v_media BIGINT;
+    v_departments BIGINT;
+    v_purchase_orders BIGINT;
+BEGIN
+    SELECT count(*) INTO v_products
+    FROM public.products p
+    WHERE p.category_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.product_categories c
+          WHERE c.business_id = p.business_id AND c.id = p.category_id
+      );
+
+    SELECT count(*) INTO v_media
+    FROM public.product_media m
+    WHERE m.product_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.products p
+          WHERE p.business_id = m.business_id AND p.id = m.product_id
+      );
+
+    SELECT count(*) INTO v_departments
+    FROM public.departments d
+    WHERE d.branch_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.branches b
+          WHERE b.business_id = d.business_id AND b.id = d.branch_id
+      );
+
+    SELECT count(*) INTO v_purchase_orders
+    FROM public.purchase_orders po
+    WHERE po.supplier_id IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM public.suppliers s
+          WHERE s.business_id = po.business_id AND s.id = po.supplier_id
+      );
+
+    IF v_products + v_media + v_departments + v_purchase_orders > 0 THEN
+        RAISE EXCEPTION
+            'AMAL tenant-integrity precheck failed: products=%, product_media=%, departments=%, purchase_orders=%',
+            v_products, v_media, v_departments, v_purchase_orders
+            USING HINT = 'Run a reviewed read-only inconsistency report, back up the database, and approve any row-level repair separately before retrying this migration.';
+    END IF;
+END
+$;
+
 ALTER TABLE public.products DROP CONSTRAINT IF EXISTS fk_products_category_tenant;
 ALTER TABLE public.products ADD CONSTRAINT fk_products_category_tenant
     FOREIGN KEY (business_id, category_id) REFERENCES public.product_categories (business_id, id)
@@ -203,7 +253,7 @@ ALTER TABLE public.purchase_orders ADD CONSTRAINT fk_po_supplier_tenant
 ALTER TABLE public.employees DROP CONSTRAINT IF EXISTS fk_employees_branch_tenant;
 ALTER TABLE public.employees ADD CONSTRAINT fk_employees_branch_tenant
     FOREIGN KEY (business_id, branch_id) REFERENCES public.branches (business_id, id)
-    ON DELETE SET NULL;
+    ON DELETE SET NULL (branch_id);
 
 ALTER TABLE public.qr_records DROP CONSTRAINT IF EXISTS fk_qr_branch_tenant;
 ALTER TABLE public.qr_records ADD CONSTRAINT fk_qr_branch_tenant
