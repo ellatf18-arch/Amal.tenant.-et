@@ -334,58 +334,60 @@ export class PostgresAuthVerifier implements AuthTokenVerifier {
   async verifyBearerToken(token: string): Promise<AuthenticatedPrincipal> {
     const payload = verifyJwtToken(token, this.jwtSecret, this.jwtIssuer, this.jwtAudience);
 
-    // Compute cryptographic token hash to verify against database session record
+    // Verify the session and live user record inside a transaction whose
+    // RLS identity is set from the already signature-verified JWT subject.
     const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
 
-    // Verify session in database (ensuring session ID, user ID, token hash match and session is active)
-    const sessionRes = await this.db.query<{
-      id: string;
-      user_id: string;
-      token_hash: string;
-      revoked_at: Date | null;
-      expires_at: Date;
-    }>(
-      'SELECT id, user_id, token_hash, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
-      [payload.sessionId, payload.sub],
-    );
+    return this.db.withUserTransaction(payload.sub, async (client) => {
+      const sessionRes = await client.query<{
+        id: string;
+        user_id: string;
+        token_hash: string;
+        revoked_at: Date | null;
+        expires_at: Date;
+      }>(
+        'SELECT id, user_id, token_hash, revoked_at, expires_at FROM public.auth_sessions WHERE id = $1 AND user_id = $2',
+        [payload.sessionId, payload.sub],
+      );
 
-    if (sessionRes.rowCount === 0 || !sessionRes.rows[0]) {
-      throw new AuthenticationError('Session not found or revoked');
-    }
+      if (sessionRes.rowCount === 0 || !sessionRes.rows[0]) {
+        throw new AuthenticationError('Session not found or revoked');
+      }
 
-    const session = sessionRes.rows[0];
+      const session = sessionRes.rows[0];
+      if (typeof session.token_hash !== 'string' || session.token_hash.length === 0 || session.token_hash !== tokenHash) {
+        throw new AuthenticationError('Session token hash is missing or does not match');
+      }
+      if (session.revoked_at || (session.expires_at && new Date(session.expires_at) < new Date())) {
+        throw new AuthenticationError('Session is expired or revoked');
+      }
 
-    // Verify token hash consistency (prevents session token substitution or replay)
-    if (typeof session.token_hash !== 'string' || session.token_hash.length === 0 || session.token_hash !== tokenHash) {
-      throw new AuthenticationError('Session token hash is missing or does not match');
-    }
+      const userRes = await client.query<{
+        id: string;
+        email: string;
+        is_platform_admin: boolean;
+        deleted_at: Date | null;
+      }>(
+        'SELECT id, email, is_platform_admin, deleted_at FROM public.users WHERE id = $1 AND deleted_at IS NULL',
+        [payload.sub],
+      );
 
-    if (session.revoked_at || (session.expires_at && new Date(session.expires_at) < new Date())) {
-      throw new AuthenticationError('Session is expired or revoked');
-    }
+      if (userRes.rowCount === 0 || !userRes.rows[0]) {
+        throw new AuthenticationError('User account not found or deactivated');
+      }
 
-    // Verify user record exists and status
-    const userRes = await this.db.query<{
-      id: string;
-      email: string;
-      is_platform_admin: boolean;
-      deleted_at: Date | null;
-    }>(
-      'SELECT id, email, is_platform_admin, deleted_at FROM public.users WHERE id = $1 AND deleted_at IS NULL',
-      [payload.sub],
-    );
+      const user = userRes.rows[0];
+      if (payload.isPlatformAdmin !== user.is_platform_admin) {
+        throw new AuthenticationError('Platform-admin token claim is stale or invalid');
+      }
 
-    if (userRes.rowCount === 0 || !userRes.rows[0]) {
-      throw new AuthenticationError('User account not found or deactivated');
-    }
-
-    const user = userRes.rows[0];
-    return {
-      userId: user.id,
-      email: user.email,
-      isPlatformAdmin: user.is_platform_admin,
-      sessionId: session.id,
-    };
+      return {
+        userId: user.id,
+        email: user.email,
+        isPlatformAdmin: user.is_platform_admin,
+        sessionId: session.id,
+      };
+    });
   }
 }
 
@@ -408,31 +410,33 @@ export class PostgresTenantMembershipResolver implements TenantMembershipResolve
          LIMIT 1`;
 
     const params = requestedBusinessId ? [principal.userId, requestedBusinessId] : [principal.userId];
-    const res = await this.db.query<{
-      business_id: string;
-      organization_id: string | null;
-      role_code: string;
-      status: string;
-    }>(query, params);
+    return this.db.withUserTransaction(principal.userId, async (client) => {
+      const res = await client.query<{
+        business_id: string;
+        organization_id: string | null;
+        role_code: string;
+        status: string;
+      }>(query, params);
 
-    if (res.rowCount === 0 || !res.rows[0]) {
-      if (principal.isPlatformAdmin) {
-        return {
-          businessId: requestedBusinessId ?? '00000000-0000-0000-0000-000000000000',
-          organizationId: null,
-          role: 'PLATFORM_ADMIN',
-          membershipStatus: 'ACTIVE',
-        };
+      if (res.rowCount === 0 || !res.rows[0]) {
+        if (principal.isPlatformAdmin) {
+          return {
+            businessId: requestedBusinessId ?? '00000000-0000-0000-0000-000000000000',
+            organizationId: null,
+            role: 'PLATFORM_ADMIN',
+            membershipStatus: 'ACTIVE',
+          };
+        }
+        return null;
       }
-      return null;
-    }
 
-    const row = res.rows[0];
-    return {
-      businessId: row.business_id,
-      organizationId: row.organization_id,
-      role: row.role_code as MemberRole,
-      membershipStatus: 'ACTIVE',
-    };
+      const row = res.rows[0];
+      return {
+        businessId: row.business_id,
+        organizationId: row.organization_id,
+        role: row.role_code as MemberRole,
+        membershipStatus: 'ACTIVE',
+      };
+    });
   }
 }
