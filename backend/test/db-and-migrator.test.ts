@@ -11,6 +11,21 @@ import { createStructuredLogger } from '../src/logging/logger.js';
 
 const silentLogger = createStructuredLogger('silent');
 
+const safeDbRole = {
+  current_user_name: 'amal_test_runtime',
+  session_user_name: 'amal_test_runtime',
+  current_role_is_superuser: false,
+  current_role_bypasses_rls: false,
+  current_role_can_create_database: false,
+  current_role_can_create_role: false,
+  current_role_can_replicate: false,
+  session_role_is_superuser: false,
+  session_role_bypasses_rls: false,
+  session_role_can_create_database: false,
+  session_role_can_create_role: false,
+  session_role_can_replicate: false,
+};
+
 test('PostgresDatabasePool handles unconfigured DB and transaction rollback safely', async () => {
   const cfg = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
   const unconfigured = new PostgresDatabasePool(cfg.database, silentLogger);
@@ -31,6 +46,9 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
       return {
         async query(text: string, params?: unknown[]) {
           executedQueries.push({ text, params });
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 } as unknown as QueryResult;
+          }
           if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
             return { rows: [{ id: params?.[0] ?? '11111111-1111-4111-8111-111111111111', is_platform_admin: false }], rowCount: 1 } as unknown as QueryResult;
           }
@@ -70,14 +88,15 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
   );
 
   assert.equal(executedQueries[0]?.text, 'BEGIN');
-  assert.equal(executedQueries[1]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
-  assert.equal(executedQueries[2]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
-  assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_user_id', $1, true)");
-  assert.deepEqual(executedQueries[3]?.params, [principal.userId]);
-  assert.equal(executedQueries[4]?.text, "SELECT set_config('app.current_business_id', $1, true)");
-  assert.deepEqual(executedQueries[4]?.params, [validBizId]);
-  assert.equal(executedQueries[5]?.text, 'SELECT id FROM businesses');
-  assert.equal(executedQueries[6]?.text, 'COMMIT');
+  assert.ok(executedQueries[1]?.text.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executedQueries[2]?.text, "SELECT set_config('app.current_user_id', $1, true)");
+  assert.deepEqual(executedQueries[2]?.params, [principal.userId]);
+  assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
+  assert.deepEqual(executedQueries[3]?.params, [validBizId]);
+  assert.equal(executedQueries[4]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
+  assert.equal(executedQueries[5]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
+  assert.equal(executedQueries[6]?.text, 'SELECT id FROM businesses');
+  assert.equal(executedQueries[7]?.text, 'COMMIT');
   assert.equal(releasedWithError, false);
 
   // Error inside transaction triggers ROLLBACK
@@ -210,6 +229,9 @@ test('withTenantTransaction rejects identity and tenant spoofing when membership
     async connect() {
       return {
         async query(text: string) {
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 };
+          }
           if (text.includes('SELECT 1 FROM public.memberships')) {
             return { rows: [], rowCount: 0 };
           }
@@ -256,6 +278,9 @@ test('withTenantTransaction rejects platform admin spoofing when principal claim
     async connect() {
       return {
         async query(text: string) {
+          if (text.includes('current_role_meta.rolsuper AS current_role_is_superuser')) {
+            return { rows: [safeDbRole], rowCount: 1 };
+          }
           if (text.includes('SELECT id, is_platform_admin FROM public.users')) {
             return { rows: [{ is_platform_admin: false }], rowCount: 1 };
           }
