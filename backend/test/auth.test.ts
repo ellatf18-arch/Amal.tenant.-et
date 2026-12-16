@@ -107,10 +107,10 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
 
   const token = signJwt(
     {
-      sub: 'user_xyz',
+      sub: '11111111-1111-4111-8111-111111111111',
       email: 'chef@kebena.et',
       isPlatformAdmin: false,
-      sessionId: 'sess_abc',
+      sessionId: '22222222-2222-4222-8222-222222222222',
     },
     secret,
     issuer,
@@ -130,7 +130,7 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
     async query(text: string, params?: readonly unknown[]) {
       if (text.includes('auth_sessions')) {
         sessionChecked = true;
-        assert.deepEqual(params, ['sess_abc', 'user_xyz']);
+        assert.deepEqual(params, ['22222222-2222-4222-8222-222222222222', '11111111-1111-4111-8111-111111111111']);
         return {
           command: 'SELECT',
           oid: 0,
@@ -138,8 +138,8 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
           rowCount: 1,
           rows: [
             {
-              id: 'sess_abc',
-              user_id: 'user_xyz',
+              id: '22222222-2222-4222-8222-222222222222',
+              user_id: '11111111-1111-4111-8111-111111111111',
               token_hash: expectedTokenHash,
               revoked_at: null,
               expires_at: new Date(Date.now() + 86400000),
@@ -149,7 +149,7 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
       }
       if (text.includes('users')) {
         userChecked = true;
-        assert.deepEqual(params, ['user_xyz']);
+        assert.deepEqual(params, ['11111111-1111-4111-8111-111111111111']);
         return {
           command: 'SELECT',
           oid: 0,
@@ -157,7 +157,7 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
           rowCount: 1,
           rows: [
             {
-              id: 'user_xyz',
+              id: '11111111-1111-4111-8111-111111111111',
               email: 'chef@kebena.et',
               is_platform_admin: false,
               deleted_at: null,
@@ -168,15 +168,17 @@ test('PostgresAuthVerifier validates token hash, user, and active session state 
       return { command: 'SELECT', oid: 0, fields: [], rowCount: 0, rows: [] } as QueryResult<any>;
     },
     async withTransaction<T>(fn: any) { return fn({ query: this.query }); },
+    async withUserTransaction<T>(userId: string, fn: any) { return fn({ query: this.query }); },
+    async withNewUserTransaction<T>(userId: string, fn: any) { return fn({ query: this.query }); },
     async withTenantTransaction<T>(p: any, fn: any) { return fn({ query: this.query }); },
     async close() {},
   };
 
   const verifier = new PostgresAuthVerifier(mockDb, secret, issuer, audience);
   const principal = await verifier.verifyBearerToken(token);
-  assert.equal(principal.userId, 'user_xyz');
+  assert.equal(principal.userId, '11111111-1111-4111-8111-111111111111');
   assert.equal(principal.email, 'chef@kebena.et');
-  assert.equal(principal.sessionId, 'sess_abc');
+  assert.equal(principal.sessionId, '22222222-2222-4222-8222-222222222222');
   assert.equal(sessionChecked, true);
   assert.equal(userChecked, true);
 });
