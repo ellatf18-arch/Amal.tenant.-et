@@ -129,13 +129,21 @@ export function verifyJwtToken(
   if (!payload.aud || payload.aud !== expectedAudience) {
     throw new AuthenticationError('Invalid or missing JWT claim: aud');
   }
-  if (typeof payload.iat !== 'number' || typeof payload.exp !== 'number') {
-    throw new AuthenticationError('Missing or invalid JWT claims: iat and exp must be numeric numbers');
+  if (typeof payload.email !== 'string' || payload.email.length === 0) {
+    throw new AuthenticationError('Missing or invalid JWT claim: email');
+  }
+  if (typeof payload.isPlatformAdmin !== 'boolean') {
+    throw new AuthenticationError('Missing or invalid JWT claim: isPlatformAdmin');
+  }
+  if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) ||
+      typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) {
+    throw new AuthenticationError('Missing or invalid JWT claims: iat and exp must be finite numbers');
   }
 
   const now = Math.floor(Date.now() / 1000);
-  if (payload.exp < now) {
-    throw new AuthenticationError('Expired JWT token');
+  const clockSkewSeconds = 30;
+  if (payload.iat > now + clockSkewSeconds || payload.exp <= now - clockSkewSeconds || payload.exp <= payload.iat) {
+    throw new AuthenticationError('JWT token issue time or expiration is invalid');
   }
 
   return payload;
@@ -245,7 +253,7 @@ export async function verifyGoogleIdToken(
   }
 
   const keys = await getGoogleSigningKeys();
-  const jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.alg || key.alg === 'RS256'));
+  const jwk = keys.find((key) => key.kid === header.kid && key.kty === 'RSA' && (!key.use || key.use === 'sig') && (!key.alg || key.alg === 'RS256'));
   if (!jwk) {
     googleJwksCache = null;
     throw new AuthenticationError('Google ID token signing key is unknown or has rotated');
