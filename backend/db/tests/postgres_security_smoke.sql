@@ -513,6 +513,67 @@ BEGIN
     RAISE EXCEPTION 'Unpublished business leaked into public storefront view';
   END IF;
 
+  -- The new owner can create categories/products, publish, and create a canonical QR record.
+  INSERT INTO public.product_categories (id, business_id, name_en, name_am, name_om)
+  VALUES (
+    '30000000-0000-4000-8000-000000000005',
+    '20000000-0000-4000-8000-000000000003',
+    'First Menu',
+    'የመጀመሪያ ምናሌ',
+    'Menuu Jalqabaa'
+  );
+
+  INSERT INTO public.products
+    (id, business_id, category_id, name_en, price_etb_cents, dietary_tag)
+  VALUES (
+    '40000000-0000-4000-8000-000000000005',
+    '20000000-0000-4000-8000-000000000003',
+    '30000000-0000-4000-8000-000000000005',
+    'Ethiopian Coffee',
+    25000,
+    'FASTING'
+  );
+
+  UPDATE public.businesses
+  SET is_published = TRUE, updated_at = now()
+  WHERE id = '20000000-0000-4000-8000-000000000003';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+  IF v_affected <> 1 THEN
+    RAISE EXCEPTION 'Business owner could not publish a completed digital menu';
+  END IF;
+
+  INSERT INTO public.qr_records (business_id, public_url, label, template_style)
+  VALUES (
+    '20000000-0000-4000-8000-000000000003',
+    'https://amal.et/m/new-owner-smoke',
+    'Main Menu QR',
+    'A4_POSTER'
+  );
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.public_storefronts
+    WHERE business_id = '20000000-0000-4000-8000-000000000003'
+      AND slug = 'new-owner-smoke'
+  ) THEN
+    RAISE EXCEPTION 'Published business is not visible through the public storefront projection';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.products
+    WHERE id = '40000000-0000-4000-8000-000000000005'
+      AND business_id = '20000000-0000-4000-8000-000000000003'
+  ) THEN
+    RAISE EXCEPTION 'Business owner cannot read the product they created';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.qr_records
+    WHERE business_id = '20000000-0000-4000-8000-000000000003'
+      AND public_url = 'https://amal.et/m/new-owner-smoke'
+  ) THEN
+    RAISE EXCEPTION 'Business owner could not create the canonical menu QR payload';
+  END IF;
+
   -- A support agent cannot approve their own request.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
   UPDATE public.support_requests
