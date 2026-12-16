@@ -506,20 +506,39 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     const resetRecord = tokenRes.rows[0];
     const newPasswordHash = await hashPassword(body.newPassword);
 
-    await deps.db.query(
-      'UPDATE public.users SET password_hash = $1, updated_at = now() WHERE id = $2',
-      [newPasswordHash, resetRecord.user_id],
-    );
+    // Atomically consume the reset token, change the password, and revoke sessions.
+    // The conditional UPDATE prevents two concurrent requests from reusing one token.
+    await deps.db.withTransaction(async (client) => {
+      const consumed = await client.query<{ user_id: string }>(
+        `UPDATE public.password_reset_tokens
+         SET used_at = now()
+         WHERE id = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > now()
+         RETURNING user_id`,
+        [resetRecord.id, resetRecord.user_id],
+      );
 
-    await deps.db.query(
-      'UPDATE public.password_reset_tokens SET used_at = now() WHERE id = $1',
-      [resetRecord.id],
-    );
+      if (consumed.rowCount !== 1) {
+        throw new BadRequestError('Invalid or expired password reset token');
+      }
 
-    await deps.db.query(
-      'UPDATE public.auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-      [resetRecord.user_id],
-    );
+      const updatedUser = await client.query(
+        `UPDATE public.users
+         SET password_hash = $1, updated_at = now()
+         WHERE id = $2 AND deleted_at IS NULL`,
+        [newPasswordHash, resetRecord.user_id],
+      );
+
+      if (updatedUser.rowCount !== 1) {
+        throw new BadRequestError('The account is no longer available');
+      }
+
+      await client.query(
+        `UPDATE public.auth_sessions
+         SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL`,
+        [resetRecord.user_id],
+      );
+    });
 
     await deps.audit.record({
       actorUserId: resetRecord.user_id,
