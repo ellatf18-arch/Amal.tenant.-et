@@ -79,3 +79,36 @@ The staging catalog contains RLS policies for several business, menu, order, pay
 ## CI limitations
 
 The new CI workflow deliberately does not connect to Neon and does not claim to run real PostgreSQL integration tests. Those require a dedicated disposable test database and explicit secret provisioning after the schema lineage is resolved.
+
+
+## Follow-up catalog inspection (read-only)
+
+A second catalog inspection of the same `amal-staging` branch confirmed additional blockers:
+
+### 8. Migration history contains duplicate version numbering
+
+The existing `schema_migrations` table has no version column. It stores `filename`, `checksum`, and `applied_at`. Its recorded filenames include both `010_manual_subscription_verification.sql` and `010_standard_is_paid.sql`. The repository runner expects a unique three-digit version key and a `checksum_sha256` column. This is not safely repairable by simply adding a version column: the owning migration lineage and exact source checksums must first be established.
+
+### 9. Staging is not the same database model as the current backend source
+
+The inspected staging public tables are:
+
+`audit_logs`, `business_memberships`, `businesses`, `login_attempt_limits`, `menu_categories`, `menu_products`, `order_items`, `orders`, `password_reset_tokens`, `qr_codes`, `schema_migrations`, `sessions`, `subscription_payments`, `subscriptions`, `support_tickets`, and `users`.
+
+This differs from the repository's current auth and tenant source, which queries `auth_sessions`, `memberships`, and `roles`. The backend's current `PostgresAuthVerifier` would not work against this staging schema as inspected because it queries `public.auth_sessions`; the staging database instead exposes `public.sessions`. Likewise the tenant resolver expects `public.memberships` and `public.roles`, whereas staging has `public.business_memberships`.
+
+### 10. RLS is enabled selectively, not universally, and is not forced
+
+RLS is enabled on 11 of the 16 inspected public tables. It is not enabled on `users`, `sessions`, `password_reset_tokens`, `login_attempt_limits`, or `schema_migrations`. No inspected table had `FORCE ROW LEVEL SECURITY` enabled. The non-RLS tables contain authentication/session and account data and need an explicit access-control review. This does not prove direct exposure; it means protection depends on application grants and query paths rather than RLS.
+
+### 11. Tenant identity and super-admin policy functions trust session GUC values
+
+The staging functions `amal_private.current_user_id()` and `amal_private.is_super_admin()` read `amal.user_id` and `amal.is_super_admin` directly from PostgreSQL session settings. Those values are not independently authenticated by the functions. The SECURITY DEFINER helper `amal_private.has_business_role(uuid,text[])` calls the super-admin helper and checks `business_memberships`. The application must ensure untrusted database clients cannot set privileged identity values, and the DB design must not treat caller-controlled GUCs as proof of identity. This requires a reviewed trust-boundary design and negative tests before relying on these policies.
+
+### 12. Application roles have broad DML grants
+
+Both `amal_app` and `amal_aistudio_app` have SELECT, INSERT, UPDATE, and DELETE grants across all inspected public tables, including `users`, `sessions`, `password_reset_tokens`, and `audit_logs`. The roles are not superusers and do not have BYPASSRLS, which is positive, but broad DML grants still require least-privilege review. RLS does not replace table-level least privilege.
+
+## Corrected execution decision
+
+Do not connect the current backend to this staging branch by merely setting `DATABASE_URL`. The table and identity model are incompatible. Do not attempt to reconcile this by renaming tables, adding columns, or replaying repository migrations against this database. First establish which application revision created the staging database, then choose one authoritative schema lineage and plan a tested, data-preserving migration or a clean disposable database for the current repository schema.
