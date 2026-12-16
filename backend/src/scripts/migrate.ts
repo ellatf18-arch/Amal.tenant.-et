@@ -20,7 +20,7 @@ async function main(): Promise<void> {
     DB_REQUIRED: 'true',
   });
   const logger = createStructuredLogger(config.logLevel);
-  const db = new PostgresDatabasePool(config.database, logger);
+  const db = new PostgresDatabasePool(config.database, logger, undefined, 'migration');
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const migrationsDir = path.resolve(currentDir, '../../db/migrations');
