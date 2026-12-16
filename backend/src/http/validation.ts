@@ -45,11 +45,24 @@ export const registerBodySchema = z
     fullName: z.string().trim().min(1).max(120),
     createNewBusiness: z.boolean().optional().default(false),
     businessName: z.string().trim().min(2).max(120).optional(),
-    categoryCode: z.string().trim().min(2).max(60).optional(),
-    city: z.string().trim().max(80).optional(),
-    phone: z.string().trim().max(32).optional(),
+    categoryCode: z.string().trim().min(2).max(60).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    businessAddress: z.string().trim().min(2).max(240).optional(),
+    city: z.string().trim().min(2).max(80).optional(),
+    phone: z.string().trim().min(5).max(32).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((data, ctx) => {
+    if (!data.createNewBusiness) return;
+    for (const field of ['businessName', 'categoryCode', 'businessAddress', 'phone'] as const) {
+      if (!data[field]) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [field],
+          message: `${field} is required when createNewBusiness is true`,
+        });
+      }
+    }
+  });
 
 export const loginBodySchema = z
   .object({
