@@ -112,10 +112,17 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       category_name_am: string;
       category_name_om: string;
     }>(
-      `SELECT b.*, c.code AS category_code, c.name_en AS category_name_en, c.name_am AS category_name_am, c.name_om AS category_name_om
-       FROM public.businesses b
-       JOIN public.business_categories c ON c.id = b.category_id
-       WHERE b.slug = $1 AND b.is_published = TRUE AND b.deleted_at IS NULL`,
+      `SELECT
+         business_id AS id, slug, name, tagline_en, tagline_am, tagline_om,
+         city, region, country, address, opening_hours, is_open, phone,
+         whatsapp_handle, telegram_handle, cover_image_url, logo_url,
+         direct_telebirr_number, direct_cbe_birr_number, direct_cbe_account,
+         direct_bank_notes, category_code,
+         category_en AS category_name_en,
+         category_am AS category_name_am,
+         category_om AS category_name_om
+       FROM public.public_storefronts
+       WHERE slug = $1`,
       [params.slug],
     );
 
