@@ -19,7 +19,6 @@ import {
   loginBodySchema,
   parseWithSchema,
   passwordResetConfirmBodySchema,
-  passwordResetRequestBodySchema,
   publicMenuQuerySchema,
   registerBodySchema,
   slugParamSchema,
@@ -598,43 +597,10 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     };
   });
 
-  app.post('/api/v1/auth/password-reset/request', async (request) => {
-    const body = parseWithSchema(passwordResetRequestBodySchema, request.body, 'body');
-    const email = body.email.toLowerCase().trim();
-
-    const userRes = await deps.db.query<{ id: string; email: string; is_platform_admin: boolean }>(
-      'SELECT id, email, is_platform_admin FROM public.amal_auth_lookup_user_by_email($1)',
-      [email],
-    );
-
-    if (userRes.rowCount && userRes.rowCount > 0 && userRes.rows[0]) {
-      const user = userRes.rows[0];
-      const rawToken = crypto.randomBytes(32).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-      const expiresAt = new Date(Date.now() + 3600 * 1000);
-
-      await deps.db.withUserTransaction(user.id, (client) =>
-        client.query(
-          `INSERT INTO public.password_reset_tokens (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-          [user.id, tokenHash, expiresAt],
-        ),
-      );
-
-      await deps.audit.record({
-        actorUserId: user.id,
-        actorEmail: user.email,
-        businessId: null,
-        action: 'PASSWORD_RESET_REQUESTED',
-        target: 'password_reset',
-        sourceIp: request.ip,
-        requestId: String(request.id),
-      });
-    }
-
-    return {
-      success: true,
-      message: 'If an account with that email exists, password reset instructions have been sent.',
-    };
+  app.post('/api/v1/auth/password-reset/request', async () => {
+    // Do not create undeliverable reset tokens or claim that an email was sent.
+    // Enable this endpoint only after a verified email-delivery provider is configured.
+    throw new ServiceUnavailableError('Password reset email delivery is not configured; no reset token was issued');
   });
 
   app.post('/api/v1/auth/password-reset/confirm', async (request) => {
