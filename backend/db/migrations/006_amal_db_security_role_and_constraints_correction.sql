@@ -67,6 +67,17 @@ REVOKE ALL ON FUNCTION public.amal_is_business_owner(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.amal_user_has_role(UUID, TEXT[]) TO amal_app_runtime;
 GRANT EXECUTE ON FUNCTION public.amal_is_business_owner(UUID) TO amal_app_runtime;
 
+-- A verified owner must be able to read the newly created business before
+-- the first membership row exists. This also lets the owner predicate work
+-- under FORCE RLS without requiring a BYPASSRLS function owner.
+DROP POLICY IF EXISTS tenant_select_businesses ON public.businesses;
+CREATE POLICY tenant_select_businesses ON public.businesses
+    FOR SELECT USING (
+        owner_user_id = public.amal_current_user_id()
+        OR public.amal_is_active_member(id)
+        OR public.amal_has_active_support_grant(id)
+    );
+
 -- Permit initial owner membership creation without requiring a membership
 -- that does not exist yet. Only an owner, existing owner/org-admin, or
 -- independently verified platform admin can create or change memberships.
