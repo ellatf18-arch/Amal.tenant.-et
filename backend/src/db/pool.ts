@@ -132,6 +132,7 @@ export class PostgresDatabasePool implements DatabasePool {
         session_role_can_create_database: boolean;
         session_role_can_create_role: boolean;
         session_role_can_replicate: boolean;
+        session_role_has_privileged_membership: boolean;
       }>(`
         SELECT
           current_role_meta.rolsuper AS current_role_is_superuser,
@@ -143,7 +144,19 @@ export class PostgresDatabasePool implements DatabasePool {
           session_role_meta.rolbypassrls AS session_role_bypasses_rls,
           session_role_meta.rolcreatedb AS session_role_can_create_database,
           session_role_meta.rolcreaterole AS session_role_can_create_role,
-          session_role_meta.rolreplication AS session_role_can_replicate
+          session_role_meta.rolreplication AS session_role_can_replicate,
+          EXISTS (
+            SELECT 1
+            FROM pg_catalog.pg_roles AS elevated_role
+            WHERE (
+              elevated_role.rolsuper
+              OR elevated_role.rolbypassrls
+              OR elevated_role.rolcreatedb
+              OR elevated_role.rolcreaterole
+              OR elevated_role.rolreplication
+            )
+            AND pg_catalog.pg_has_role(session_role_meta.rolname, elevated_role.oid, 'MEMBER')
+          ) AS session_role_has_privileged_membership
         FROM pg_catalog.pg_roles AS current_role_meta
         JOIN pg_catalog.pg_roles AS session_role_meta
           ON session_role_meta.rolname = session_user
@@ -161,7 +174,8 @@ export class PostgresDatabasePool implements DatabasePool {
         role.session_role_bypasses_rls ||
         role.session_role_can_create_database ||
         role.session_role_can_create_role ||
-        role.session_role_can_replicate;
+        role.session_role_can_replicate ||
+        role.session_role_has_privileged_membership;
 
       if (unsafeRole) {
         return {
@@ -207,6 +221,7 @@ export class PostgresDatabasePool implements DatabasePool {
       session_role_can_create_database: boolean;
       session_role_can_create_role: boolean;
       session_role_can_replicate: boolean;
+      session_role_has_privileged_membership: boolean;
     }>(`
       SELECT
         current_user::TEXT AS current_user_name,
@@ -220,7 +235,19 @@ export class PostgresDatabasePool implements DatabasePool {
         session_role_meta.rolbypassrls AS session_role_bypasses_rls,
         session_role_meta.rolcreatedb AS session_role_can_create_database,
         session_role_meta.rolcreaterole AS session_role_can_create_role,
-        session_role_meta.rolreplication AS session_role_can_replicate
+        session_role_meta.rolreplication AS session_role_can_replicate,
+        EXISTS (
+          SELECT 1
+          FROM pg_catalog.pg_roles AS elevated_role
+          WHERE (
+            elevated_role.rolsuper
+            OR elevated_role.rolbypassrls
+            OR elevated_role.rolcreatedb
+            OR elevated_role.rolcreaterole
+            OR elevated_role.rolreplication
+          )
+          AND pg_catalog.pg_has_role(session_role_meta.rolname, elevated_role.oid, 'MEMBER')
+        ) AS session_role_has_privileged_membership
       FROM pg_catalog.pg_roles AS current_role_meta
       JOIN pg_catalog.pg_roles AS session_role_meta
         ON session_role_meta.rolname = session_user
@@ -229,6 +256,8 @@ export class PostgresDatabasePool implements DatabasePool {
     const role = roleRes.rows[0];
     const unsafeRole =
       !role ||
+      role.current_user_name !== role.session_user_name ||
+      role.session_role_has_privileged_membership ||
       role.current_role_is_superuser ||
       role.current_role_bypasses_rls ||
       role.current_role_can_create_database ||
