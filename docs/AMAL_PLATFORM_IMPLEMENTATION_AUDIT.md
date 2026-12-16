@@ -364,3 +364,19 @@ The two privilege-revocation statements from migration 010 were applied to the n
 - UPDATE retained for `auth_sessions.revoked_at`, `users.password_hash`, and `password_reset_tokens.used_at`.
 
 This direct validation-branch DDL check did not insert a migration-ledger row. The application migrator will safely execute the idempotent REVOKE statements again and record migration 010 when the backend is connected using the separate migration credential.
+
+
+## 18. Revenue-first menu onboarding and QR delivery implementation
+
+Implemented on the feature branch:
+
+- Registration can optionally create the first business in the same database transaction as the user and session. The new business starts unpublished and receives an ACTIVE OWNER membership. The category must exist and support menu catalog operations.
+- Registration input conditionally requires business name, category code, business address and phone when `createNewBusiness=true`.
+- Added tenant-scoped category CRUD and product CRUD. The business ID is taken only from verified membership context; no client-supplied tenant ID is accepted.
+- Product creation and category reassignment verify that the category belongs to the same business. Products/categories are soft-deleted rather than physically deleted.
+- Menu publishing is owner-only and requires at least one visible category and one available product.
+- QR records use the canonical `https://amal.et/m/<slug>` public URL. Added `GET /businesses/me/qr.svg` to generate a standalone SVG QR code.
+- Vendored `qrcode-generator` 2.0.4 under its MIT license; the source and license are included under `backend/src/vendor/` and tested by `backend/test/qr-generator.test.ts`.
+- Expanded PostgreSQL smoke coverage for runtime self-registration, business creation, initial OWNER membership, category/product creation, publishing, canonical QR record insertion, dual-controlled support approval, read-only support scope and expired-grant denial.
+
+The business onboarding and menu API code has typechecked in an earlier CI run; the latest expanded integration workflow is still running. No production database, merge or deployment has been touched.
