@@ -105,6 +105,30 @@ BEGIN
     RAISE EXCEPTION 'Runtime role must be able to update password_hash for password reset';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_roles AS elevated_role
+    WHERE (
+      elevated_role.rolsuper
+      OR elevated_role.rolbypassrls
+      OR elevated_role.rolcreatedb
+      OR elevated_role.rolcreaterole
+      OR elevated_role.rolreplication
+    )
+    AND pg_catalog.pg_has_role('amal_app_runtime', elevated_role.oid, 'MEMBER')
+  ) THEN
+    RAISE EXCEPTION 'Runtime role must not inherit membership in any elevated PostgreSQL role';
+  END IF;
+
+  IF has_table_privilege('amal_app_runtime', 'public.users', 'INSERT')
+     OR has_table_privilege('amal_app_runtime', 'public.users', 'UPDATE')
+     OR has_table_privilege('amal_app_runtime', 'public.auth_sessions', 'INSERT')
+     OR has_table_privilege('amal_app_runtime', 'public.auth_sessions', 'UPDATE')
+     OR has_table_privilege('amal_app_runtime', 'public.password_reset_tokens', 'INSERT')
+     OR has_table_privilege('amal_app_runtime', 'public.password_reset_tokens', 'UPDATE') THEN
+    RAISE EXCEPTION 'Account/session/reset tables must use column-scoped DML grants only';
+  END IF;
+
   IF has_column_privilege('amal_app_runtime', 'public.users', 'email_verified_at', 'UPDATE') THEN
     RAISE EXCEPTION 'Runtime role must not rewrite existing email verification state';
   END IF;
