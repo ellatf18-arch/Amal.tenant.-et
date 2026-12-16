@@ -12,6 +12,7 @@ on:
       - "feature/**"
     paths:
       - "backend/**"
+      - "web-menu/**"
       - ".github/workflows/backend-ci.yml"
 
 permissions:
