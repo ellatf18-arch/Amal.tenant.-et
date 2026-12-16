@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config/env.js';
-import type { PgPoolLike } from '../src/db/pool.js';
+import type { DatabasePool, PgPoolLike } from '../src/db/pool.js';
+import type { AuditService, AuditEventInput } from '../src/security/audit.js';
+import type { QueryResult, QueryResultRow } from 'pg';
 
 function testConfig(overrides: Record<string, string> = {}) {
   return loadConfig({
@@ -235,6 +237,135 @@ test('protected tenant and admin routes fail closed without Bearer authenticatio
       url: '/api/v1/admin/tenants',
     });
     assert.equal(adminRes.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test('registration atomically creates an owner business and membership when requested', async () => {
+  const cfg = testConfig();
+  const auditEvents: AuditEventInput[] = [];
+  const insertedStatements: string[] = [];
+  const makeResult = <T extends QueryResultRow>(rows: T[]): QueryResult<T> =>
+    ({
+      command: 'SELECT',
+      oid: 0,
+      fields: [],
+      rowCount: rows.length,
+      rows,
+    }) as QueryResult<T>;
+
+  const db: DatabasePool = {
+    isConfigured: () => true,
+    async checkHealth() {
+      return { status: 'connected', configured: true, required: false, latencyMs: 1, detail: 'test' };
+    },
+    async query<T extends QueryResultRow = QueryResultRow>() {
+      return makeResult<T>([]);
+    },
+    async withTransaction<T>(fn) {
+      return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
+    },
+    async withUserTransaction<T>(_userId, fn) {
+      return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
+    },
+    async withNewUserTransaction<T>(userId, fn) {
+      const client = {
+        async query<R extends QueryResultRow = QueryResultRow>(sql: string, params: ReadonlyArray<unknown> = []) {
+          insertedStatements.push(sql);
+          if (sql.includes('INSERT INTO public.users')) {
+            return makeResult<R>([{
+              id: userId,
+              email: String(params[1]),
+              full_name: String(params[3]),
+              is_platform_admin: false,
+            } as unknown as R]);
+          }
+          if (sql.includes('FROM public.business_categories')) {
+            return makeResult<R>([{
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+              code: 'RESTAURANT',
+              supports_menu_catalog: true,
+            } as unknown as R]);
+          }
+          if (sql.includes("FROM public.roles WHERE code = 'OWNER'")) {
+            return makeResult<R>([{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' } as unknown as R]);
+          }
+          if (sql.includes('INSERT INTO public.businesses')) {
+            return makeResult<R>([{
+              id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+              slug: String(params[2]),
+              name: String(params[3]),
+              city: String(params[4]),
+              address: String(params[5]),
+              phone: String(params[6]),
+              is_published: false,
+            } as unknown as R]);
+          }
+          return makeResult<R>([]);
+        },
+      };
+      return fn(client);
+    },
+    async withTenantTransaction<T>(_principal, fn) {
+      return fn({ query: async <R extends QueryResultRow = QueryResultRow>() => makeResult<R>([]) });
+    },
+    async close() {},
+  };
+
+  const auditService: AuditService = {
+    async record(event) {
+      auditEvents.push(event);
+    },
+  };
+  const { app } = buildApp({ config: cfg, db, auditService, enableFastifyLogger: false });
+
+  try {
+    const incomplete = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: {
+        email: 'owner@amal.et',
+        password: 'Password#2027',
+        fullName: 'AMAL Owner',
+        createNewBusiness: true,
+        businessName: 'Kebena Coffee',
+        categoryCode: 'RESTAURANT',
+        phone: '+251911223344',
+      },
+    });
+    assert.equal(incomplete.statusCode, 422);
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: {
+        email: 'owner@amal.et',
+        password: 'Password#2027',
+        fullName: 'AMAL Owner',
+        createNewBusiness: true,
+        businessName: 'Kebena Coffee',
+        categoryCode: 'RESTAURANT',
+        businessAddress: 'Jimma, Oromia',
+        city: 'Jimma',
+        phone: '+251911223344',
+      },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = response.json();
+    assert.equal(body.success, true);
+    assert.equal(body.user.email, 'owner@amal.et');
+    assert.equal(body.business.name, 'Kebena Coffee');
+    assert.equal(body.business.categoryCode, 'RESTAURANT');
+    assert.equal(body.business.city, 'Jimma');
+    assert.equal(body.business.published, false);
+    assert.match(body.business.slug, /^kebena-coffee-[a-f0-9]{6}$/);
+    assert.ok(insertedStatements.some((sql) => sql.includes('INSERT INTO public.auth_sessions')));
+    assert.ok(insertedStatements.some((sql) => sql.includes('INSERT INTO public.businesses')));
+    assert.ok(insertedStatements.some((sql) => sql.includes('INSERT INTO public.memberships')));
+    assert.equal(auditEvents.some((event) => event.action === 'BUSINESS_REGISTERED'), true);
   } finally {
     await app.close();
   }
