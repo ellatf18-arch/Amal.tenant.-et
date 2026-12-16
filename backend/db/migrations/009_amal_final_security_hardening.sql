@@ -224,6 +224,11 @@ DROP POLICY IF EXISTS audit_logs_append_only ON public.audit_logs;
 CREATE POLICY audit_logs_append_only ON public.audit_logs
     FOR INSERT WITH CHECK (
         actor_user_id = public.amal_current_user_id()
+        AND actor_email = (
+            SELECT u.email
+            FROM public.users u
+            WHERE u.id = public.amal_current_user_id()
+        )
         AND (
             business_id IS NULL
             OR public.amal_is_active_member(business_id)
