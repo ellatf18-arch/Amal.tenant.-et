@@ -951,7 +951,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         actorEmail: principal.email,
         businessId: tenant.businessId,
         action: 'MENU_CATEGORY_DELETED',
-        target: categoryId,
+        target: categoryId!,
         sourceIp: request.ip,
         requestId: String(request.id),
       });
@@ -1183,7 +1183,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         actorEmail: principal.email,
         businessId: tenant.businessId,
         action: 'MENU_PRODUCT_DELETED',
-        target: productId,
+        target: productId!,
         sourceIp: request.ip,
         requestId: String(request.id),
       });
