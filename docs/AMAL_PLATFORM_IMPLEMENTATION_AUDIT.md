@@ -287,3 +287,18 @@ The next application-layer review found that database migrations passing was not
 5. Keep PR #1 draft and do not merge/deploy until these gates pass.
 
 **Current decision:** database migrations and SQL-level tenant/public-menu tests pass on PostgreSQL 16 and PostgreSQL 18. The backend RLS transaction boundary has been corrected in source, but full app-to-PostgreSQL integration and remaining auth/support/admin tests are still required. Phase 4.2 remains NO-GO.
+
+
+## 14. Pool-wide role enforcement and audit/auth session controls (2026-12-17)
+
+Further hardening now applies the runtime-role boundary to every application database query, not only user/tenant transactions.
+
+- `PostgresDatabasePool.query()` now acquires one connection, validates both effective and login-role attributes, and only then executes application SQL. This covers public menu queries and narrow authentication lookup functions as well as other direct query paths.
+- `withTransaction()` applies the same check before beginning runtime transactions. A privileged owner/BYPASSRLS connection is refused before any application statement runs.
+- The migration CLI explicitly uses connection mode `migration` and requires `MIGRATION_DATABASE_URL`; the running API uses only the non-privileged `DATABASE_URL`.
+- Audit-log INSERT RLS now requires the actor UUID and email to match the transaction identity/database user, and requires any non-null business ID to be a tenant the actor can access or an approved support/admin context.
+- The PostgreSQL smoke test now covers own-session creation/revocation, denial of cross-tenant session revocation, password-reset token creation/consumption/single-use lookup, own password-hash update, audit actor/email binding, and denial of cross-tenant audit writes.
+- GitHub Actions run `49914353707` for commit `5d1dd1fe` **passed**: typecheck, backend unit suite, all migrations 001–009 on PostgreSQL 16, and the expanded database smoke test.
+- On Neon PostgreSQL 18 validation branch `migration-validation-3`, the temporary login probe's direct SELECT grants were revoked. It has zero direct table grants and inherits runtime permissions only from `amal_app_runtime`; it remains `NOBYPASSRLS`, non-superuser, non-CREATEDB, non-CREATEROLE, and non-replication. Public storefront/catalog and auth lookup queries continued to work through runtime grants. Live checks also passed for tenant-scoped session operations and audit actor/tenant boundaries.
+
+**Remaining release gates:** full Node backend-to-Neon integration using a production-equivalent runtime login role; support-grant and platform-admin workflows; connection-pool context-isolation tests; and password-reset delivery integration. Phase 4.2 remains NO-GO until those pass. No merge or deployment has occurred.
