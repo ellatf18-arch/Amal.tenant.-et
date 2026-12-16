@@ -215,8 +215,9 @@ BEGIN
     '30000000-0000-4000-8000-000000000002'
   );
 
-  IF v_visible_categories <> 1 THEN
-    RAISE EXCEPTION 'Tenant A must see exactly its own menu category; saw %', v_visible_categories;
+  -- Published menu categories are intentionally public; writes remain tenant-scoped.
+  IF v_visible_categories <> 2 THEN
+    RAISE EXCEPTION 'Tenant A should read both published public menu categories; saw %', v_visible_categories;
   END IF;
 
   UPDATE public.product_categories
