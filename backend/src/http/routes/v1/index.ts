@@ -902,7 +902,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         actorEmail: principal.email,
         businessId: tenant.businessId,
         action: 'MENU_CATEGORY_UPDATED',
-        target: categoryId,
+        target: categoryId!,
         sourceIp: request.ip,
         requestId: String(request.id),
       });
@@ -1134,7 +1134,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         actorEmail: principal.email,
         businessId: tenant.businessId,
         action: 'MENU_PRODUCT_UPDATED',
-        target: productId,
+        target: productId!,
         sourceIp: request.ip,
         requestId: String(request.id),
       });
