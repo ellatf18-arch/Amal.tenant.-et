@@ -93,7 +93,12 @@ paths:
     get:
       summary: Get or create the canonical QR payload record for https://amal.et/m/<slug>
       responses:
-        '200': { description: Canonical URL payload and QR record metadata; image rendering/export remains a separate implementation gate }
+        '200': { description: Canonical URL payload, QR metadata, and SVG download URL }
+  /businesses/me/qr.svg:
+    get:
+      summary: Generate and download a standalone SVG QR code for the published menu
+      responses:
+        '200': { description: image/svg+xml QR code }
   /businesses/me/staff/invitations:
     post: { summary: Invite staff member by email and role }
   /businesses/me/staff/{membershipId}/revoke:
