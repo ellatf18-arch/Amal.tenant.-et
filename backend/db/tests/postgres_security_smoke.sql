@@ -108,7 +108,7 @@ SET LOCAL ROLE amal_app_runtime;
 SELECT pg_catalog.set_config('app.current_user_id', '', true);
 SELECT pg_catalog.set_config('app.current_business_id', '', true);
 
-DO $
+DO $$
 DECLARE
   v_businesses BIGINT;
   v_categories BIGINT;
