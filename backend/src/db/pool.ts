@@ -77,14 +77,17 @@ export class PostgresDatabasePool implements DatabasePool {
   private readonly pool: PgPoolLike | null;
   private readonly required: boolean;
   private readonly logger: StructuredLogger;
+  private readonly connectionMode: 'runtime' | 'migration';
 
   constructor(
     dbConfig: AppConfig['database'],
     logger: StructuredLogger,
     injectedPool?: PgPoolLike | null,
+    connectionMode: 'runtime' | 'migration' = 'runtime',
   ) {
     this.required = dbConfig.required;
     this.logger = logger;
+    this.connectionMode = connectionMode;
     if (injectedPool !== undefined) {
       this.pool = injectedPool;
     } else if (dbConfig.url) {
@@ -190,6 +193,64 @@ export class PostgresDatabasePool implements DatabasePool {
     }
   }
 
+  private async assertSafeRuntimeRole(client: Pick<PoolClient, 'query'>): Promise<void> {
+    const roleRes = await client.query<{
+      current_user_name: string;
+      session_user_name: string;
+      current_role_is_superuser: boolean;
+      current_role_bypasses_rls: boolean;
+      current_role_can_create_database: boolean;
+      current_role_can_create_role: boolean;
+      current_role_can_replicate: boolean;
+      session_role_is_superuser: boolean;
+      session_role_bypasses_rls: boolean;
+      session_role_can_create_database: boolean;
+      session_role_can_create_role: boolean;
+      session_role_can_replicate: boolean;
+    }>(`
+      SELECT
+        current_user::TEXT AS current_user_name,
+        session_user::TEXT AS session_user_name,
+        current_role_meta.rolsuper AS current_role_is_superuser,
+        current_role_meta.rolbypassrls AS current_role_bypasses_rls,
+        current_role_meta.rolcreatedb AS current_role_can_create_database,
+        current_role_meta.rolcreaterole AS current_role_can_create_role,
+        current_role_meta.rolreplication AS current_role_can_replicate,
+        session_role_meta.rolsuper AS session_role_is_superuser,
+        session_role_meta.rolbypassrls AS session_role_bypasses_rls,
+        session_role_meta.rolcreatedb AS session_role_can_create_database,
+        session_role_meta.rolcreaterole AS session_role_can_create_role,
+        session_role_meta.rolreplication AS session_role_can_replicate
+      FROM pg_catalog.pg_roles AS current_role_meta
+      JOIN pg_catalog.pg_roles AS session_role_meta
+        ON session_role_meta.rolname = session_user
+      WHERE current_role_meta.rolname = current_user
+    `);
+    const role = roleRes.rows[0];
+    const unsafeRole =
+      !role ||
+      role.current_role_is_superuser ||
+      role.current_role_bypasses_rls ||
+      role.current_role_can_create_database ||
+      role.current_role_can_create_role ||
+      role.current_role_can_replicate ||
+      role.session_role_is_superuser ||
+      role.session_role_bypasses_rls ||
+      role.session_role_can_create_database ||
+      role.session_role_can_create_role ||
+      role.session_role_can_replicate;
+
+    if (unsafeRole) {
+      this.logger.error('unsafe_database_runtime_role', {
+        currentUser: role?.current_user_name ?? 'unknown',
+        sessionUser: role?.session_user_name ?? 'unknown',
+      });
+      throw new ServiceUnavailableError(
+        'Application database access requires a dedicated non-privileged login role with RLS enforcement; privileged owner or BYPASSRLS connections are refused',
+      );
+    }
+  }
+
   async query<T extends QueryResultRow = QueryResultRow>(
     text: string,
     params: ReadonlyArray<unknown> = [],
@@ -197,12 +258,21 @@ export class PostgresDatabasePool implements DatabasePool {
     if (!this.pool) {
       throw new ServiceUnavailableError('Database connection is not configured');
     }
+
+    let client: Pick<PoolClient, 'query' | 'release'> | null = null;
     try {
-      return await this.pool.query<T>(text, [...params]);
+      client = await this.pool.connect();
+      if (this.connectionMode === 'runtime') {
+        await this.assertSafeRuntimeRole(client);
+      }
+      return await client.query<T>(text, [...params]);
     } catch (err) {
       const safeMsg = err instanceof Error ? sanitizeLogText(err.message) : 'Query error';
       this.logger.error('database_query_failed', { reason: safeMsg });
+      if (err instanceof ServiceUnavailableError) throw err;
       throw new ServiceUnavailableError('Database operation unavailable');
+    } finally {
+      if (client) client.release();
     }
   }
 
@@ -222,6 +292,9 @@ export class PostgresDatabasePool implements DatabasePool {
 
     let releaseErr = false;
     try {
+      if (this.connectionMode === 'runtime') {
+        await this.assertSafeRuntimeRole(client);
+      }
       await client.query('BEGIN');
       const wrappedClient: DatabaseClient = {
         query: <R extends QueryResultRow = QueryResultRow>(
@@ -266,63 +339,6 @@ export class PostgresDatabasePool implements DatabasePool {
     }
 
     return this.withTransaction(async (client) => {
-      // Never run application transactions through a superuser/BYPASSRLS role.
-      // Check both effective and original login roles to reject privileged sessions.
-      const roleRes = await client.query<{
-        current_user_name: string;
-        session_user_name: string;
-        current_role_is_superuser: boolean;
-        current_role_bypasses_rls: boolean;
-        current_role_can_create_database: boolean;
-        current_role_can_create_role: boolean;
-        current_role_can_replicate: boolean;
-        session_role_is_superuser: boolean;
-        session_role_bypasses_rls: boolean;
-        session_role_can_create_database: boolean;
-        session_role_can_create_role: boolean;
-        session_role_can_replicate: boolean;
-      }>(`
-        SELECT
-          current_user::TEXT AS current_user_name,
-          session_user::TEXT AS session_user_name,
-          current_role_meta.rolsuper AS current_role_is_superuser,
-          current_role_meta.rolbypassrls AS current_role_bypasses_rls,
-          current_role_meta.rolcreatedb AS current_role_can_create_database,
-          current_role_meta.rolcreaterole AS current_role_can_create_role,
-          current_role_meta.rolreplication AS current_role_can_replicate,
-          session_role_meta.rolsuper AS session_role_is_superuser,
-          session_role_meta.rolbypassrls AS session_role_bypasses_rls,
-          session_role_meta.rolcreatedb AS session_role_can_create_database,
-          session_role_meta.rolcreaterole AS session_role_can_create_role,
-          session_role_meta.rolreplication AS session_role_can_replicate
-        FROM pg_catalog.pg_roles AS current_role_meta
-        JOIN pg_catalog.pg_roles AS session_role_meta
-          ON session_role_meta.rolname = session_user
-        WHERE current_role_meta.rolname = current_user
-      `);
-      const dbRole = roleRes.rows[0];
-      if (
-        !dbRole ||
-        dbRole.current_role_is_superuser ||
-        dbRole.current_role_bypasses_rls ||
-        dbRole.current_role_can_create_database ||
-        dbRole.current_role_can_create_role ||
-        dbRole.current_role_can_replicate ||
-        dbRole.session_role_is_superuser ||
-        dbRole.session_role_bypasses_rls ||
-        dbRole.session_role_can_create_database ||
-        dbRole.session_role_can_create_role ||
-        dbRole.session_role_can_replicate
-      ) {
-        this.logger.error('unsafe_database_runtime_role', {
-          currentUser: dbRole?.current_user_name ?? 'unknown',
-          sessionUser: dbRole?.session_user_name ?? 'unknown',
-        });
-        throw new ServiceUnavailableError(
-          'Application database access requires a dedicated non-privileged login role with RLS enforcement; privileged owner or BYPASSRLS connections are refused',
-        );
-      }
-
       // These values are server-derived and transaction-local. Establish them
       // before any query against RLS-protected identity or tenant tables.
       await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
