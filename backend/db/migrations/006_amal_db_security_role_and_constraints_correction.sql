@@ -258,7 +258,7 @@ ALTER TABLE public.employees ADD CONSTRAINT fk_employees_branch_tenant
 ALTER TABLE public.qr_records DROP CONSTRAINT IF EXISTS fk_qr_branch_tenant;
 ALTER TABLE public.qr_records ADD CONSTRAINT fk_qr_branch_tenant
     FOREIGN KEY (business_id, branch_id) REFERENCES public.branches (business_id, id)
-    ON DELETE SET NULL;
+    ON DELETE SET NULL (branch_id);
 
 -- =========================================================================
 -- 4. SESSION, PASSWORD RESET, AND AUDIT RLS REINFORCEMENT
