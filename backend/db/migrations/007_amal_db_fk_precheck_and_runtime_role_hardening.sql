@@ -1,43 +1,44 @@
 -- AMAL 2027 — PostgreSQL 16+ Migration 007
--- Non-destructive FK precheck and runtime-role hardening.
--- This migration MUST NOT delete or silently modify tenant business records.
+-- Non-destructive FK precheck and managed-PostgreSQL runtime-role validation.
+-- This migration never deletes or silently modifies tenant business records.
 --
--- Migration 006 performs a fail-closed, read-only precheck before adding
--- composite foreign keys. Migration 008 also defines a non-destructive
--- inconsistency report for databases where its migration can be applied.
--- Resolve reported rows only through separately reviewed, backup-protected
--- repairs. This migration never deletes or silently modifies tenant records.
+-- Managed PostgreSQL providers (including Neon) do not grant project owners
+-- SUPERUSER. Therefore, role attributes are validated, never altered here.
+-- Provision/repair this NOLOGIN role through an authorized operator workflow
+-- if it is missing or fails the checks.
 
--- =========================================================================
--- 1. RUNTIME ROLE: ENFORCE NON-PRIVILEGED GROUP-ROLE ATTRIBUTES
--- =========================================================================
 DO $$
+DECLARE
+    v_role RECORD;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'amal_app_runtime') THEN
-        CREATE ROLE amal_app_runtime
-            NOLOGIN
-            NOINHERIT
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOREPLICATION
-            NOBYPASSRLS;
-    ELSE
-        ALTER ROLE amal_app_runtime
-            NOLOGIN
-            NOINHERIT
-            NOSUPERUSER
-            NOCREATEDB
-            NOCREATEROLE
-            NOREPLICATION
-            NOBYPASSRLS;
+    SELECT
+        rolcanlogin,
+        rolsuper,
+        rolcreatedb,
+        rolcreaterole,
+        rolreplication,
+        rolbypassrls
+    INTO v_role
+    FROM pg_catalog.pg_roles
+    WHERE rolname = 'amal_app_runtime';
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Required role amal_app_runtime does not exist'
+            USING HINT = 'Provision a dedicated NOLOGIN runtime group role through the managed database operator workflow, then rerun migrations.';
+    END IF;
+
+    IF v_role.rolcanlogin
+       OR v_role.rolsuper
+       OR v_role.rolcreatedb
+       OR v_role.rolcreaterole
+       OR v_role.rolreplication
+       OR v_role.rolbypassrls THEN
+        RAISE EXCEPTION 'Role amal_app_runtime has unsafe role attributes'
+            USING HINT = 'Correct the role attributes through an authorized managed-database administrator workflow. This migration will not attempt privileged ALTER ROLE operations.';
     END IF;
 END
 $$;
 
 GRANT USAGE ON SCHEMA public TO amal_app_runtime;
 
--- Do not grant blanket table privileges or broad default privileges here.
 -- Migration 008 owns the explicit, table-by-table runtime privilege matrix.
-
--- No diagnostic function is created here. Connection GUCs are not identity proof.
