@@ -20,6 +20,13 @@ VALUES
    (SELECT id FROM public.business_categories WHERE code = 'RESTAURANT'),
    'tenant-b-smoke', 'Tenant B Business', 'Jimma', '+251900000002');
 
+INSERT INTO public.product_categories (id, business_id, name_en)
+VALUES
+  ('30000000-0000-4000-8000-000000000001',
+   '20000000-0000-4000-8000-000000000001', 'Tenant A Menu'),
+  ('30000000-0000-4000-8000-000000000002',
+   '20000000-0000-4000-8000-000000000002', 'Tenant B Menu');
+
 INSERT INTO public.memberships (user_id, business_id, role_id, status)
 SELECT '10000000-0000-4000-8000-000000000002',
        '20000000-0000-4000-8000-000000000002', id, 'ACTIVE'
@@ -72,6 +79,7 @@ DO $$
 DECLARE
   v_visible_businesses BIGINT;
   v_affected BIGINT;
+  v_visible_categories BIGINT;
 BEGIN
   SELECT count(*) INTO v_visible_businesses
   FROM public.businesses
@@ -89,6 +97,26 @@ BEGIN
   SELECT '10000000-0000-4000-8000-000000000001',
          '20000000-0000-4000-8000-000000000001', id, 'ACTIVE'
   FROM public.roles WHERE code = 'OWNER';
+
+  SELECT count(*) INTO v_visible_categories
+  FROM public.product_categories
+  WHERE id IN (
+    '30000000-0000-4000-8000-000000000001',
+    '30000000-0000-4000-8000-000000000002'
+  );
+
+  IF v_visible_categories <> 1 THEN
+    RAISE EXCEPTION 'Tenant A must see exactly its own menu category; saw %', v_visible_categories;
+  END IF;
+
+  UPDATE public.product_categories
+  SET name_en = 'CROSS_TENANT_WRITE_SHOULD_FAIL'
+  WHERE id = '30000000-0000-4000-8000-000000000002';
+  GET DIAGNOSTICS v_affected = ROW_COUNT;
+
+  IF v_affected <> 0 THEN
+    RAISE EXCEPTION 'Tenant A modified Tenant B menu category';
+  END IF;
 
   UPDATE public.businesses
   SET name = 'CROSS_TENANT_WRITE_SHOULD_FAIL'
