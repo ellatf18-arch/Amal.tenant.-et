@@ -201,7 +201,7 @@ async function getGoogleSigningKeys(): Promise<GoogleJwk[]> {
   }
 
   const cacheControl = response.headers.get('cache-control') ?? '';
-  const maxAgeMatch = /max-age=(\\d+)/i.exec(cacheControl);
+  const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
   const maxAgeSeconds = maxAgeMatch?.[1] ? Number(maxAgeMatch[1]) : 300;
   const ttlMs = Math.min(Math.max(maxAgeSeconds, 60), 3_600) * 1_000;
   googleJwksCache = { keys: body.keys, expiresAt: now + ttlMs };
