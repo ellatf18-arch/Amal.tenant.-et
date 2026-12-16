@@ -27,6 +27,8 @@ export interface DatabasePool {
     params?: ReadonlyArray<unknown>,
   ): Promise<QueryResult<T>>;
   withTransaction<T>(fn: (client: DatabaseClient) => Promise<T>): Promise<T>;
+  withUserTransaction<T>(userId: string, fn: (client: DatabaseClient) => Promise<T>): Promise<T>;
+  withNewUserTransaction<T>(userId: string, fn: (client: DatabaseClient) => Promise<T>): Promise<T>;
   withTenantTransaction<T>(
     principal: AuthenticatedPrincipal,
     fn: (client: DatabaseClient) => Promise<T>,
@@ -250,17 +252,12 @@ export class PostgresDatabasePool implements DatabasePool {
    * Binds database identity to a verified server-side authentication principal and enforces
    * server-side membership / platform admin verification to prevent identity/tenant spoofing.
    */
-  async withTenantTransaction<T>(
-    principal: AuthenticatedPrincipal,
+  private async withRlsIdentityTransaction<T>(
+    userId: string,
+    businessId: string | null,
+    requireExistingUser: boolean,
     fn: (client: DatabaseClient) => Promise<T>,
-    businessId: string | null = null,
   ): Promise<T> {
-    if (!principal || typeof principal.userId !== 'string') {
-      throw new ServiceUnavailableError('Valid AuthenticatedPrincipal is required for tenant transactions');
-    }
-    const userId = principal.userId;
-    const claimedIsAdmin = principal.isPlatformAdmin === true;
-
     if (!UUID_REGEX.test(userId)) {
       throw new ServiceUnavailableError('Invalid user UUID context for tenant transaction');
     }
@@ -269,9 +266,8 @@ export class PostgresDatabasePool implements DatabasePool {
     }
 
     return this.withTransaction(async (client) => {
-      // Never run tenant requests through a superuser/BYPASSRLS database account.
-      // Check both the effective role and the original login role; checking only
-      // current_user would miss a privileged session_user after SET ROLE.
+      // Never run application transactions through a superuser/BYPASSRLS role.
+      // Check both effective and original login roles to reject privileged sessions.
       const roleRes = await client.query<{
         current_user_name: string;
         session_user_name: string;
@@ -323,32 +319,69 @@ export class PostgresDatabasePool implements DatabasePool {
           sessionUser: dbRole?.session_user_name ?? 'unknown',
         });
         throw new ServiceUnavailableError(
-          'Tenant database access requires a dedicated non-privileged login role with RLS enforcement; privileged owner or BYPASSRLS connections are refused',
+          'Application database access requires a dedicated non-privileged login role with RLS enforcement; privileged owner or BYPASSRLS connections are refused',
         );
       }
 
-      // Establish transaction-local identity before any RLS-protected identity
-      // or membership lookup. These values come from a validated server-side
-      // AuthenticatedPrincipal and the UUID-validated requested tenant context.
+      // These values are server-derived and transaction-local. Establish them
+      // before any query against RLS-protected identity or tenant tables.
       await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
       await client.query("SELECT set_config('app.current_business_id', $1, true)", [businessId ?? '']);
 
-      // RLS now exposes only the principal's own active database identity.
+      if (requireExistingUser) {
+        const userRes = await client.query(
+          'SELECT id FROM public.users WHERE id = $1 AND deleted_at IS NULL',
+          [userId],
+        );
+        if (userRes.rowCount === 0) {
+          throw new Error('Unauthorized identity: user principal does not exist in database');
+        }
+      }
+
+      return fn(client);
+    });
+  }
+
+  async withUserTransaction<T>(
+    userId: string,
+    fn: (client: DatabaseClient) => Promise<T>,
+  ): Promise<T> {
+    return this.withRlsIdentityTransaction(userId, null, true, fn);
+  }
+
+  async withNewUserTransaction<T>(
+    userId: string,
+    fn: (client: DatabaseClient) => Promise<T>,
+  ): Promise<T> {
+    // Caller must generate this UUID server-side; the users_self_insert RLS
+    // policy requires the inserted row ID to equal this transaction identity.
+    return this.withRlsIdentityTransaction(userId, null, false, fn);
+  }
+
+  async withTenantTransaction<T>(
+    principal: AuthenticatedPrincipal,
+    fn: (client: DatabaseClient) => Promise<T>,
+    businessId: string | null = null,
+  ): Promise<T> {
+    if (!principal || typeof principal.userId !== 'string') {
+      throw new ServiceUnavailableError('Valid AuthenticatedPrincipal is required for tenant transactions');
+    }
+    const userId = principal.userId;
+    const claimedIsAdmin = principal.isPlatformAdmin === true;
+
+    return this.withRlsIdentityTransaction(userId, businessId, true, async (client) => {
       const userRes = await client.query(
         'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL',
         [userId],
       );
-      if (userRes.rowCount === 0) {
-        throw new Error('Unauthorized identity: user principal does not exist in database');
-      }
       const dbIsAdmin = userRes.rows[0]?.['is_platform_admin'] === true;
 
-      // Require the token principal and live database record to agree in both directions.
+      // Require the validated token principal and live database record to agree.
       if (claimedIsAdmin !== dbIsAdmin) {
         throw new Error('Authentication principal platform-admin status does not match the active database record');
       }
 
-      // The RLS-protected membership lookup confirms access to the requested tenant.
+      // RLS identity is already established; this lookup is now tenant-scoped.
       if (businessId !== null && !dbIsAdmin) {
         const membershipRes = await client.query(
           'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3',
