@@ -373,4 +373,14 @@ test('withTenantTransaction refuses superuser and BYPASSRLS database connections
   assert.equal(executed[1], 'ROLLBACK');
   assert.equal(executed.some((sql) => sql.includes('set_config')), false);
   assert.equal(executed.some((sql) => sql.includes('FROM public.users')), false);
+
+  // Direct pool queries (public menu/auth lookup paths) must enforce the same
+  // non-privileged connection boundary before executing application SQL.
+  executed.length = 0;
+  await assert.rejects(
+    () => db.query('SELECT id FROM public.businesses'),
+    ServiceUnavailableError,
+  );
+  assert.ok(executed[0]?.includes('current_role_meta.rolsuper AS current_role_is_superuser'));
+  assert.equal(executed.some((sql) => sql.includes('SELECT id FROM public.businesses')), false);
 });
