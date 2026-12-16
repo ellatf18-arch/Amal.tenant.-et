@@ -354,3 +354,13 @@ Added additive migration `010_tighten_auth_column_update_grants.sql` to revoke t
 - the required insert-column grants for registration, Google sign-in and session/token issuance.
 
 The PostgreSQL smoke test now asserts both the denied and retained column privileges. The migration ledger unit test includes migration 010. CI is running against this change; Neon validation-branch application and privilege re-check remain pending.
+
+
+### Migration 010 validation update
+
+The two privilege-revocation statements from migration 010 were applied to the non-default Neon validation branch `migration-validation-3`. Live `has_column_privilege` checks using the inherited runtime login confirmed:
+- UPDATE denied for `users.email_verified_at`;
+- UPDATE denied for session token hashes and session expiry;
+- UPDATE retained for `auth_sessions.revoked_at`, `users.password_hash`, and `password_reset_tokens.used_at`.
+
+This direct validation-branch DDL check did not insert a migration-ledger row. The application migrator will safely execute the idempotent REVOKE statements again and record migration 010 when the backend is connected using the separate migration credential.
