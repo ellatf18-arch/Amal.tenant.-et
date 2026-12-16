@@ -1179,6 +1179,153 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   );
 
   app.post(
+    '/api/v1/businesses/me/publish',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const published = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const menuCounts = await client.query<{
+            category_count: number;
+            product_count: number;
+          }>(
+            `SELECT
+               count(DISTINCT c.id)::INT AS category_count,
+               count(p.id)::INT AS product_count
+             FROM public.product_categories c
+             LEFT JOIN public.products p
+               ON p.category_id = c.id
+              AND p.business_id = c.business_id
+              AND p.deleted_at IS NULL
+              AND p.is_available = TRUE
+             WHERE c.business_id = $1
+               AND c.deleted_at IS NULL
+               AND c.is_visible = TRUE`,
+            [tenant.businessId],
+          );
+          const counts = menuCounts.rows[0];
+          if (!counts || counts.category_count < 1 || counts.product_count < 1) {
+            throw new BadRequestError('Add at least one visible category and one available product before publishing your menu');
+          }
+
+          const result = await client.query<{
+            id: string;
+            slug: string;
+            is_published: boolean;
+          }>(
+            `UPDATE public.businesses
+             SET is_published = TRUE, updated_at = now()
+             WHERE id = $1 AND deleted_at IS NULL
+             RETURNING id, slug, is_published`,
+            [tenant.businessId],
+          );
+          const business = result.rows[0];
+          if (!business) throw new NotFoundError('Business not found');
+          return business;
+        },
+        tenant.businessId,
+      );
+
+      await deps.audit.record({
+        actorUserId: principal.userId,
+        actorEmail: principal.email,
+        businessId: tenant.businessId,
+        action: 'BUSINESS_MENU_PUBLISHED',
+        target: published.slug,
+        sourceIp: request.ip,
+        requestId: String(request.id),
+      });
+
+      return {
+        success: true,
+        business: published,
+        publicUrl: `https://amal.et/m/${published.slug}`,
+      };
+    },
+  );
+
+  app.get(
+    '/api/v1/businesses/me/qr',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const qr = await deps.db.withTenantTransaction(
+        principal,
+        async (client) => {
+          const businessResult = await client.query<{
+            slug: string;
+            is_published: boolean;
+          }>(
+            'SELECT slug, is_published FROM public.businesses WHERE id = $1 AND deleted_at IS NULL',
+            [tenant.businessId],
+          );
+          const business = businessResult.rows[0];
+          if (!business) throw new NotFoundError('Business not found');
+          if (!business.is_published) {
+            throw new BadRequestError('Publish the digital menu before creating its QR record');
+          }
+
+          const publicUrl = `https://amal.et/m/${business.slug}`;
+          const existing = await client.query<{
+            id: string;
+            public_url: string;
+            label: string;
+            template_style: string;
+            total_scans: string;
+          }>(
+            `SELECT id, public_url, label, template_style, total_scans::TEXT AS total_scans
+             FROM public.qr_records
+             WHERE business_id = $1 AND branch_id IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [tenant.businessId],
+          );
+          if (existing.rows[0]) {
+            if (existing.rows[0].public_url !== publicUrl) {
+              const updated = await client.query(
+                `UPDATE public.qr_records SET public_url = $1
+                 WHERE id = $2 AND business_id = $3
+                 RETURNING id, public_url, label, template_style, total_scans::TEXT AS total_scans`,
+                [publicUrl, existing.rows[0].id, tenant.businessId],
+              );
+              return updated.rows[0];
+            }
+            return existing.rows[0];
+          }
+
+          const created = await client.query(
+            `INSERT INTO public.qr_records (business_id, public_url, label, template_style)
+             VALUES ($1, $2, 'Main Menu QR', 'A4_POSTER')
+             RETURNING id, public_url, label, template_style, total_scans::TEXT AS total_scans`,
+            [tenant.businessId, publicUrl],
+          );
+          return created.rows[0];
+        },
+        tenant.businessId,
+      );
+
+      if (!qr) throw new ServiceUnavailableError('QR record could not be created');
+      return {
+        success: true,
+        qr: {
+          ...qr,
+          payload: qr.public_url,
+          encoding: 'QR_IMAGE_GENERATION_PENDING',
+        },
+      };
+    },
+  );
+
+  app.post(
     '/api/v1/businesses/me/subscriptions/bank-submissions',
     { preHandler: [requireAuth, requireOwner] },
     async (request) => {
@@ -1192,10 +1339,6 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       throw new NotImplementedError('Manual bank submission persistence will be activated in Phase 4.2/5');
     },
   );
-
-  app.get('/api/v1/businesses/me/qr', { preHandler: [requireAuth, requireBusinessEditor] }, async () => {
-    throw new NotImplementedError('Canonical QR retrieval will be activated in Phase 4.2/5');
-  });
 
   app.get('/api/v1/admin/tenants', { preHandler: [requireAuth, requireAdmin] }, async () => {
     throw new NotImplementedError('Admin tenant directory will be activated in Phase 4.2/5');
