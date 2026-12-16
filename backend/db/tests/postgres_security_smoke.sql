@@ -165,7 +165,7 @@ BEGIN
   VALUES ('10000000-0000-4000-8000-000000000004', 'new-user@example.test', 'New User');
   PERFORM pg_catalog.set_config('app.current_user_id', '', true);
 END
-$;
+$$;
 
 SELECT pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000001', true);
 
