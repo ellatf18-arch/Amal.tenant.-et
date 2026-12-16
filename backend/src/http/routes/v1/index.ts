@@ -1323,10 +1323,22 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
           const created = await client.query(
             `INSERT INTO public.qr_records (business_id, public_url, label, template_style)
              VALUES ($1, $2, 'Main Menu QR', 'A4_POSTER')
+             ON CONFLICT (business_id) WHERE branch_id IS NULL DO NOTHING
              RETURNING id, public_url, label, template_style, total_scans::TEXT AS total_scans`,
             [tenant.businessId, publicUrl],
           );
-          return created.rows[0];
+          if (created.rows[0]) return created.rows[0];
+
+          // A concurrent request may have inserted the primary QR after our first lookup.
+          const raced = await client.query(
+            `SELECT id, public_url, label, template_style, total_scans::TEXT AS total_scans
+             FROM public.qr_records
+             WHERE business_id = $1 AND branch_id IS NULL
+             ORDER BY created_at DESC
+             LIMIT 1`,
+            [tenant.businessId],
+          );
+          return raced.rows[0];
         },
         tenant.businessId,
       );
