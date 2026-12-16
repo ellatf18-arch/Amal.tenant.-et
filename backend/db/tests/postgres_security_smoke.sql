@@ -264,6 +264,8 @@ DECLARE
   v_visible_businesses BIGINT;
   v_affected BIGINT;
   v_visible_categories BIGINT;
+  v_support_businesses BIGINT;
+  v_support_products BIGINT;
 BEGIN
   SELECT count(*) INTO v_visible_businesses
   FROM public.businesses
@@ -463,24 +465,24 @@ BEGIN
 
   -- The approved support agent can read only the granted business and its menu.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000006', true);
-  SELECT count(*) INTO v_visible_businesses
+  SELECT count(*) INTO v_support_businesses
   FROM public.businesses
   WHERE id IN (
     '20000000-0000-4000-8000-000000000001',
     '20000000-0000-4000-8000-000000000002'
   );
-  IF v_visible_businesses <> 1 THEN
-    RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_visible_businesses;
+  IF v_support_businesses <> 1 THEN
+    RAISE EXCEPTION 'Support agent must read exactly the granted business; saw %', v_support_businesses;
   END IF;
 
-  SELECT count(*) INTO v_products
+  SELECT count(*) INTO v_support_products
   FROM public.products
   WHERE id IN (
     '40000000-0000-4000-8000-000000000001',
     '40000000-0000-4000-8000-000000000002'
   );
-  IF v_products <> 1 THEN
-    RAISE EXCEPTION 'Support agent must read only the granted business menu; saw %', v_products;
+  IF v_support_products <> 1 THEN
+    RAISE EXCEPTION 'Support agent must read only the granted business menu; saw %', v_support_products;
   END IF;
 
   UPDATE public.products
@@ -493,10 +495,10 @@ BEGIN
 
   -- An expired support grant must not expose the business.
   PERFORM pg_catalog.set_config('app.current_user_id', '10000000-0000-4000-8000-000000000007', true);
-  SELECT count(*) INTO v_visible_businesses
+  SELECT count(*) INTO v_support_businesses
   FROM public.businesses
   WHERE id = '20000000-0000-4000-8000-000000000001';
-  IF v_visible_businesses <> 0 THEN
+  IF v_support_businesses <> 0 THEN
     RAISE EXCEPTION 'Expired support grant still exposes tenant business';
   END IF;
 END
