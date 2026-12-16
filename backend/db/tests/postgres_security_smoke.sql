@@ -111,6 +111,8 @@ SELECT pg_catalog.set_config('app.current_business_id', '', true);
 DO $$
 DECLARE
   v_businesses BIGINT;
+  v_base_businesses BIGINT;
+  v_private_view_columns BIGINT;
   v_categories BIGINT;
   v_products BIGINT;
   v_media BIGINT;
@@ -118,11 +120,24 @@ DECLARE
   v_reset_lookup BIGINT;
 BEGIN
   SELECT count(*) INTO v_businesses
+  FROM public.public_storefronts
+  WHERE business_id IN (
+    '20000000-0000-4000-8000-000000000001',
+    '20000000-0000-4000-8000-000000000002'
+  );
+
+  SELECT count(*) INTO v_base_businesses
   FROM public.businesses
   WHERE id IN (
     '20000000-0000-4000-8000-000000000001',
     '20000000-0000-4000-8000-000000000002'
   );
+
+  SELECT count(*) INTO v_private_view_columns
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'public_storefronts'
+    AND column_name IN ('owner_user_id', 'qr_scans7d', 'views_last_7_days', 'subscription_plan');
   SELECT count(*) INTO v_categories
   FROM public.product_categories
   WHERE id IN (
@@ -142,9 +157,10 @@ BEGIN
     '40000000-0000-4000-8000-000000000002'
   );
 
-  IF v_businesses <> 2 OR v_categories <> 2 OR v_products <> 2 OR v_media <> 2 THEN
-    RAISE EXCEPTION 'Published public menu rows should be visible to unauthenticated runtime context: businesses %, categories %, products %, media %',
-      v_businesses, v_categories, v_products, v_media;
+  IF v_businesses <> 2 OR v_base_businesses <> 0 OR v_private_view_columns <> 0
+     OR v_categories <> 2 OR v_products <> 2 OR v_media <> 2 THEN
+    RAISE EXCEPTION 'Public menu projection/RLS mismatch: storefronts %, base businesses %, private view columns %, categories %, products %, media %',
+      v_businesses, v_base_businesses, v_private_view_columns, v_categories, v_products, v_media;
   END IF;
 
   SELECT count(*) INTO v_auth_lookup
