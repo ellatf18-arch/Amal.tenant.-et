@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { qrcode } from '../../../vendor/qrcode-generator.js';
 import type { FastifyInstance } from 'fastify';
 import { AuthenticationError, BadRequestError, ForbiddenError, NotFoundError, NotImplementedError, ServiceUnavailableError, ValidationError } from '../../../errors/appError.js';
 import type { DatabasePool } from '../../../db/pool.js';
@@ -38,6 +39,18 @@ export interface V1RouteDependencies {
   googleClientId?: string;
   authVerifier?: AuthTokenVerifier;
   tenantResolver?: TenantMembershipResolver;
+}
+
+function createQrSvg(payload: string): string {
+  const code = qrcode(0, 'M');
+  code.addData(payload);
+  code.make();
+  return code.createSvgTag({
+    cellSize: 6,
+    margin: 24,
+    scalable: true,
+    alt: { text: 'AMAL digital menu QR code' },
+  });
 }
 
 function createBusinessSlug(name: string): string {
@@ -1319,9 +1332,44 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
         qr: {
           ...qr,
           payload: qr.public_url,
-          encoding: 'QR_IMAGE_GENERATION_PENDING',
+          encoding: 'SVG',
+          svgUrl: '/api/v1/businesses/me/qr.svg',
         },
       };
+    },
+  );
+
+  app.get(
+    '/api/v1/businesses/me/qr.svg',
+    { preHandler: [requireAuth, requireBusinessOwner] },
+    async (request, reply) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const businessResult = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query<{ slug: string; is_published: boolean }>(
+          'SELECT slug, is_published FROM public.businesses WHERE id = $1 AND deleted_at IS NULL',
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+      const business = businessResult.rows[0];
+      if (!business) throw new NotFoundError('Business not found');
+      if (!business.is_published) {
+        throw new BadRequestError('Publish the digital menu before downloading its QR code');
+      }
+
+      const publicUrl = `https://amal.et/m/${business.slug}`;
+      const svg = createQrSvg(publicUrl);
+      return reply
+        .type('image/svg+xml; charset=utf-8')
+        .header('Content-Disposition', 'inline; filename="amal-menu-qr.svg"')
+        .header('Cache-Control', 'private, no-store')
+        .header('X-Content-Type-Options', 'nosniff')
+        .send(svg);
     },
   );
 
