@@ -93,10 +93,11 @@ test('PostgresDatabasePool handles unconfigured DB and transaction rollback safe
   assert.deepEqual(executedQueries[2]?.params, [principal.userId]);
   assert.equal(executedQueries[3]?.text, "SELECT set_config('app.current_business_id', $1, true)");
   assert.deepEqual(executedQueries[3]?.params, [validBizId]);
-  assert.equal(executedQueries[4]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
-  assert.equal(executedQueries[5]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
-  assert.equal(executedQueries[6]?.text, 'SELECT id FROM businesses');
-  assert.equal(executedQueries[7]?.text, 'COMMIT');
+  assert.equal(executedQueries[4]?.text, 'SELECT id FROM public.users WHERE id = $1 AND deleted_at IS NULL');
+  assert.equal(executedQueries[5]?.text, 'SELECT id, is_platform_admin FROM public.users WHERE id = $1 AND deleted_at IS NULL');
+  assert.equal(executedQueries[6]?.text, 'SELECT 1 FROM public.memberships WHERE user_id = $1 AND business_id = $2 AND status = $3');
+  assert.equal(executedQueries[7]?.text, 'SELECT id FROM businesses');
+  assert.equal(executedQueries[8]?.text, 'COMMIT');
   assert.equal(releasedWithError, false);
 
   // Error inside transaction triggers ROLLBACK
