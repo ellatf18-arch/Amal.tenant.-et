@@ -1,0 +1,64 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      TRUST_PROXY: "true"
+      DB_REQUIRED: "true"
+      DB_SSL_MODE: require
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in deploy/.env.production}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in deploy/.env.production}
+      JWT_ISSUER: https://api.amal.et
+      JWT_AUDIENCE: amal-platform
+      CORS_ALLOWED_ORIGINS: https://amal.et
+    expose:
+      - "3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in deploy/.env.production}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+  migrate:
+    profiles: ["ops"]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    command: ["node", "dist/scripts/migrate.js"]
+    environment:
+      NODE_ENV: production
+      DB_REQUIRED: "true"
+      DB_SSL_MODE: require
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL in deploy/.env.production}
+
+volumes:
+  caddy_data:
+  caddy_config:
