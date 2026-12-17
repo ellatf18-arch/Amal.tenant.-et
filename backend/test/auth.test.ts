@@ -243,6 +243,25 @@ test('authenticated workspace discovery returns only active business memberships
   const client = {
     async query<T extends QueryResultRow = QueryResultRow>(sql: string, params?: readonly unknown[]) {
       queryCalls.push(params === undefined ? { sql } : { sql, params });
+      const profileRow = {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Kebena Coffee',
+        slug: 'kebena-coffee',
+        city: 'Jimma',
+        address: 'Jimma town',
+        phone: '+251911223344',
+        is_published: false,
+        opening_hours: '',
+        is_open: true,
+        tagline_en: '',
+        tagline_am: '',
+        tagline_om: '',
+        whatsapp_handle: null,
+        telegram_handle: null,
+        direct_telebirr_number: null,
+        direct_cbe_birr_number: null,
+        direct_cbe_account: null,
+      };
       const selectedRows = sql.includes('JOIN public.businesses b')
         ? rows
         : sql.includes('FROM public.memberships m')
@@ -252,24 +271,11 @@ test('authenticated workspace discovery returns only active business memberships
               role_code: 'OWNER',
               status: 'ACTIVE',
             }]
-          : sql.includes('FROM public.businesses')
-            ? [{
-                id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-                name: 'Kebena Coffee',
-                slug: 'kebena-coffee',
-                city: 'Jimma',
-                address: 'Jimma town',
-                phone: '+251911223344',
-                is_published: false,
-                opening_hours: '',
-                is_open: true,
-                tagline_en: '',
-                tagline_am: '',
-                tagline_om: '',
-                whatsapp_handle: null,
-                telegram_handle: null,
-              }]
-            : [];
+          : sql.startsWith('UPDATE public.businesses')
+            ? [{ ...profileRow, name: String(params?.[0] ?? profileRow.name) }]
+            : sql.includes('FROM public.businesses')
+              ? [profileRow]
+              : [];
       return {
         command: 'SELECT',
         oid: 0,
@@ -301,6 +307,7 @@ test('authenticated workspace discovery returns only active business memberships
     config: cfg,
     db,
     authVerifier: { async verifyBearerToken() { return principal; } },
+    auditService: { async record() {} },
     enableFastifyLogger: false,
   });
 
@@ -341,6 +348,22 @@ test('authenticated workspace discovery returns only active business memberships
     });
     assert.equal(profileResponse.statusCode, 200);
     assert.equal(profileResponse.json().business.name, 'Kebena Coffee');
+
+    const patchResponse = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/businesses/me/profile',
+      headers: {
+        authorization: 'Bearer verified-test-token',
+        'x-amal-business-id': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      },
+      payload: {
+        name: 'Kebena Coffee Updated',
+        directTelebirrNumber: '0911223344',
+        isOpen: true,
+      },
+    });
+    assert.equal(patchResponse.statusCode, 200);
+    assert.equal(patchResponse.json().business.name, 'Kebena Coffee Updated');
   } finally {
     await app.close();
   }
