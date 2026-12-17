@@ -1,16 +1,21 @@
 openapi: 3.1.0
 info:
-  title: AMAL 2027 Platform API
+  title: AMAL Platform API
   version: 1.0.0
-  description: >
-    Versioned multi-tenant API specification for AMAL (أمل — Hope).
-    Market: Jimma, Oromia, Ethiopia | Currency: ETB | Timezone: Africa/Addis_Ababa.
+  description: |
+    AMAL (أمل — Hope) API for the revenue-first Digital Menu + QR MVP.
+    Initial market: Jimma, Oromia, Ethiopia. Currency: ETB.
+    Customer-facing published menus are public and require no login.
+    Tenant-management endpoints require a verified bearer session.
 servers:
   - url: https://api.amal.et/api/v1
+    description: Intended production API host; deployment is not yet verified.
+security:
+  - bearerAuth: []
 paths:
   /auth/register:
     post:
-      summary: Register a user and optionally create their first business with an OWNER membership
+      summary: Register an account and optionally create its first business
       security: []
       requestBody:
         required: true
@@ -26,211 +31,189 @@ paths:
                 fullName: { type: string, minLength: 1, maxLength: 120 }
                 createNewBusiness: { type: boolean, default: false }
                 businessName: { type: string, minLength: 2, maxLength: 120 }
-                categoryCode: { type: string, pattern: '^[A-Za-z0-9_-]+  /auth/login:
-    post:
-      summary: Authenticate via email/password or Google ID token (rate-limited)
-      security: []
-      responses:
-        '200': { description: Access token + refresh token + memberships }
-        '401': { description: Invalid credentials }
-        '429': { description: Rate limit exceeded }
-  /auth/password-reset/request:
-    post:
-      summary: Request a password reset email (disabled until email delivery is configured)
-      security: []
-      responses:
-        '503': { description: Email delivery is not configured; no reset token is created }
-  /auth/logout:
-    post:
-      summary: Revoke active session token
-      responses:
-        '204': { description: Session revoked }
-  /public/m/{slug}:
-    get:
-      summary: Public zero-login mobile menu DTO (excludes qrScans, plans, owner PII)
-      security: []
-      parameters:
-        - name: slug
-          in: path
-          required: true
-          schema: { type: string }
-        - name: lang
-          in: query
-          schema: { type: string, enum: [EN, AM, OM] }
-      responses:
-        '200': { description: PublicStorefrontDto }
-        '404': { description: Published storefront not found }
-  /businesses/me/profile:
-    patch:
-      summary: Update owner-scoped business profile, hours, and direct Telebirr/CBE details
-      responses:
-        '200': { description: Updated BusinessProfileDto }
-        '403': { description: Missing OWNER/MANAGER role or wrong tenant }
-  /businesses/me/categories:
-    get: { summary: List categories for authenticated tenant }
-    post: { summary: Create category }
-  /businesses/me/categories/{categoryId}:
-    patch: { summary: Update or reorder category }
-    delete: { summary: Soft-delete category }
-  /businesses/me/products:
-    get: { summary: List paginated products for authenticated tenant }
-    post: { summary: Create product (enforces checkLimit(MAX_PRODUCTS)) }
-  /businesses/me/products/{productId}:
-    patch: { summary: Edit product or toggle availability }
-    delete: { summary: Soft-delete product }
-  /businesses/me/media/upload-url:
-    post:
-      summary: Request signed private upload URL with MIME/size validation
-      responses:
-        '201': { description: Signed upload URL + mediaId }
-  /businesses/me/publish:
-    post:
-      summary: Publish a menu after at least one visible category and one available product exist
-      responses:
-        '200': { description: Published business and public menu URL }
-        '400': { description: Menu is incomplete }
-  /businesses/me/qr:
-    get:
-      summary: Get or create the canonical QR payload record for https://amal.et/m/<slug>
-      responses:
-        '200': { description: Canonical URL payload, QR metadata, and SVG download URL }
-  /businesses/me/qr.svg:
-    get:
-      summary: Generate and download a standalone SVG QR code for the published menu
-      responses:
-        '200': { description: image/svg+xml QR code }
-  /businesses/me/staff/invitations:
-    post: { summary: Invite staff member by email and role }
-  /businesses/me/staff/{membershipId}/revoke:
-    post: { summary: Immediately revoke staff membership and active tokens }
-  /businesses/me/subscriptions/bank-submissions:
-    post:
-      summary: Submit bank transfer receipt and reference (sets PENDING_REVIEW only; never auto-activates)
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: true
-          schema: { type: string }
-      responses:
-        '201': { description: PaymentSubmission created in PENDING_REVIEW }
-  /organizations:
-    get: { summary: List organizations where authenticated user holds ORG_ADMIN membership }
-    post: { summary: Create organization and branch hierarchy }
-  /admin/tenants:
-    get: { summary: Platform Admin metadata-only tenant directory (zero private sales/menus) }
-  /admin/payments/reviews/{submissionId}:
-    post: { summary: Manually approve or reject bank transfer receipt with audit log }
-  /admin/support-requests:
-    post: { summary: Request dual-controlled, time-limited read-only tenant support access }
-  /admin/support-requests/{requestId}/approve:
-    post: { summary: Approve support grant (enforces approver_user_id != requester_user_id) }
-components:
-  securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
- }
+                categoryCode: { type: string }
                 businessAddress: { type: string, minLength: 2, maxLength: 240 }
-                city: { type: string, minLength: 2, maxLength: 80, default: Jimma }
+                city: { type: string, minLength: 2, maxLength: 80 }
                 phone: { type: string, minLength: 5, maxLength: 32 }
-              allOf:
-                - if:
-                    properties:
-                      createNewBusiness: { const: true }
-                  then:
-                    required: [businessName, categoryCode, businessAddress, phone]
       responses:
-        '201': { description: Created session, user identity, and optional unpublished business with OWNER membership }
-        '400': { description: Unknown or non-menu business category }
-        '422': { description: Validation error }
+        '201': { description: Account, access token, and optional unpublished business created }
+        '400': { description: Invalid or unavailable business category or duplicate email }
+        '422': { description: Request validation failed }
   /auth/login:
     post:
-      summary: Authenticate via email/password or Google ID token (rate-limited)
+      summary: Authenticate using email and password
       security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 1 }
       responses:
-        '200': { description: Access token + refresh token + memberships }
+        '200': { description: Authenticated user and access token }
         '401': { description: Invalid credentials }
-        '429': { description: Rate limit exceeded }
-  /auth/password-reset/request:
+  /auth/google:
     post:
-      summary: Request time-limited password reset token
+      summary: Authenticate using a Google ID token
       security: []
       responses:
-        '202': { description: Generic accepted status to prevent account enumeration }
+        '200': { description: Authenticated user and access token }
+        '503': { description: Google Sign-In is not configured }
   /auth/logout:
     post:
-      summary: Revoke active session token
+      summary: Revoke the current authenticated session
       responses:
-        '204': { description: Session revoked }
+        '200': { description: Session revoked }
+        '401': { description: Missing or invalid session }
+  /auth/password-reset/request:
+    post:
+      summary: Request a password reset
+      security: []
+      responses:
+        '503': { description: Disabled until a verified email delivery provider is configured; no reset token is issued }
+  /auth/password-reset/confirm:
+    post:
+      summary: Consume a valid password reset token and revoke existing sessions
+      security: []
+      responses:
+        '200': { description: Password changed and existing sessions revoked }
+        '400': { description: Invalid or expired reset token }
   /public/m/{slug}:
     get:
-      summary: Public zero-login mobile menu DTO (excludes qrScans, plans, owner PII)
+      summary: Retrieve a published, zero-login digital menu
       security: []
       parameters:
         - name: slug
           in: path
           required: true
-          schema: { type: string }
+          schema: { type: string, minLength: 2, maxLength: 64 }
         - name: lang
           in: query
-          schema: { type: string, enum: [EN, AM, OM] }
+          required: false
+          schema: { type: string, enum: [EN, AM, OM], default: EN }
       responses:
-        '200': { description: PublicStorefrontDto }
+        '200': { description: Public storefront and visible available menu items }
         '404': { description: Published storefront not found }
+  /businesses/me/workspaces:
+    get:
+      summary: List active business workspaces for the authenticated user
+      description: |
+        Returns only business memberships belonging to the authenticated user.
+        This endpoint does not require a selected business header.
+      responses:
+        '200': { description: Active business workspace list }
+        '401': { description: Authentication required }
   /businesses/me/profile:
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    get:
+      summary: Read the selected business profile
+      responses:
+        '200': { description: Tenant-scoped business profile }
+        '403': { description: No active membership or insufficient role }
     patch:
-      summary: Update owner-scoped business profile, hours, and direct Telebirr/CBE details
+      summary: Update the selected business profile
       responses:
-        '200': { description: Updated BusinessProfileDto }
-        '403': { description: Missing OWNER/MANAGER role or wrong tenant }
+        '200': { description: Business profile updated }
+        '403': { description: No active membership or insufficient role }
   /businesses/me/categories:
-    get: { summary: List categories for authenticated tenant }
-    post: { summary: Create category }
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    get:
+      summary: List categories for the selected business
+      responses:
+        '200': { description: Tenant-scoped category list }
+    post:
+      summary: Create a category
+      responses:
+        '201': { description: Category created }
   /businesses/me/categories/{categoryId}:
-    patch: { summary: Update or reorder category }
-    delete: { summary: Soft-delete category }
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+      - name: categoryId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      summary: Update a category
+      responses:
+        '200': { description: Category updated }
+    delete:
+      summary: Soft-delete a category
+      responses:
+        '200': { description: Category removed }
   /businesses/me/products:
-    get: { summary: List paginated products for authenticated tenant }
-    post: { summary: Create product (enforces checkLimit(MAX_PRODUCTS)) }
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    get:
+      summary: List products for the selected business
+      responses:
+        '200': { description: Tenant-scoped product list }
+    post:
+      summary: Create a menu product
+      responses:
+        '201': { description: Product created }
   /businesses/me/products/{productId}:
-    patch: { summary: Edit product or toggle availability }
-    delete: { summary: Soft-delete product }
-  /businesses/me/media/upload-url:
-    post:
-      summary: Request signed private upload URL with MIME/size validation
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+      - name: productId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      summary: Update a menu product
       responses:
-        '201': { description: Signed upload URL + mediaId }
+        '200': { description: Product updated }
+    delete:
+      summary: Soft-delete a menu product
+      responses:
+        '200': { description: Product removed }
+  /businesses/me/publish:
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    post:
+      summary: Publish the selected business menu
+      responses:
+        '200': { description: Published business and public menu URL }
+        '400': { description: Menu requires at least one visible category and one available product }
   /businesses/me/qr:
-    get: { summary: Get canonical QR record encoding https://amal.et/m/<slug> }
-  /businesses/me/staff/invitations:
-    post: { summary: Invite staff member by email and role }
-  /businesses/me/staff/{membershipId}/revoke:
-    post: { summary: Immediately revoke staff membership and active tokens }
-  /businesses/me/subscriptions/bank-submissions:
-    post:
-      summary: Submit bank transfer receipt and reference (sets PENDING_REVIEW only; never auto-activates)
-      parameters:
-        - name: Idempotency-Key
-          in: header
-          required: true
-          schema: { type: string }
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    get:
+      summary: Retrieve the canonical QR payload and SVG download path
       responses:
-        '201': { description: PaymentSubmission created in PENDING_REVIEW }
-  /organizations:
-    get: { summary: List organizations where authenticated user holds ORG_ADMIN membership }
-    post: { summary: Create organization and branch hierarchy }
-  /admin/tenants:
-    get: { summary: Platform Admin metadata-only tenant directory (zero private sales/menus) }
-  /admin/payments/reviews/{submissionId}:
-    post: { summary: Manually approve or reject bank transfer receipt with audit log }
-  /admin/support-requests:
-    post: { summary: Request dual-controlled, time-limited read-only tenant support access }
-  /admin/support-requests/{requestId}/approve:
-    post: { summary: Approve support grant (enforces approver_user_id != requester_user_id) }
+        '200': { description: Public menu URL and QR metadata }
+  /businesses/me/qr.svg:
+    parameters:
+      - $ref: '#/components/parameters/businessWorkspace'
+    get:
+      summary: Generate an SVG QR code for the selected published menu
+      responses:
+        '200':
+          description: SVG QR code
+          content:
+            image/svg+xml:
+              schema: { type: string }
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  parameters:
+    businessWorkspace:
+      name: X-AMAL-BUSINESS-ID
+      in: header
+      required: false
+      description: |
+        UUID of the business workspace to select. The server verifies active
+        membership for every request. Required when the user has multiple
+        active business memberships; a single active membership may be inferred.
+      schema:
+        type: string
+        format: uuid
