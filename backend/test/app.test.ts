@@ -95,6 +95,22 @@ test('security headers, cache-control, request id, and strict CORS allowlist are
     assert.equal(okRes.headers['access-control-allow-origin'], 'https://amal.et');
     assert.equal(okRes.headers['x-powered-by'], undefined);
 
+    // Workspace selection must be available to browser clients on CORS preflight.
+    const workspacePreflight = await app.inject({
+      method: 'OPTIONS',
+      url: '/api/v1/businesses',
+      headers: {
+        origin: 'https://amal.et',
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'authorization,x-amal-business-id',
+      },
+    });
+    assert.equal(workspacePreflight.statusCode, 204);
+    assert.match(
+      String(workspacePreflight.headers['access-control-allow-headers']),
+      /X-AMAL-BUSINESS-ID/i,
+    );
+
     // Disallowed CORS preflight rejected with 403
     const badPreflight = await app.inject({
       method: 'OPTIONS',
