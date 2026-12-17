@@ -107,6 +107,7 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
       '/api/v1/auth/password-reset/confirm',
       '/api/v1/auth/logout',
       '/api/v1/public/m/:slug',
+      '/api/v1/businesses/me/workspaces',
       '/api/v1/businesses/me/profile',
       '/api/v1/businesses/me/categories',
       '/api/v1/businesses/me/products',
@@ -695,6 +696,49 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
     }
     return { success: true, message: 'Logged out successfully' };
   });
+
+  // Workspace discovery is scoped to the authenticated user and runs under
+  // transaction-local identity so memberships/business RLS remains enforced.
+  app.get(
+    '/api/v1/businesses/me/workspaces',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const principal = request.principal;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+
+      const result = await deps.db.withUserTransaction(principal.userId, (client) =>
+        client.query<{
+          business_id: string;
+          name: string;
+          slug: string;
+          city: string;
+          role_code: string;
+        }>(
+          `SELECT b.id AS business_id, b.name, b.slug, b.city, r.code AS role_code
+           FROM public.memberships m
+           JOIN public.businesses b ON b.id = m.business_id
+           JOIN public.roles r ON r.id = m.role_id
+           WHERE m.user_id = $1
+             AND m.business_id IS NOT NULL
+             AND m.status = 'ACTIVE'
+             AND b.deleted_at IS NULL
+           ORDER BY b.name ASC, b.id ASC`,
+          [principal.userId],
+        ),
+      );
+
+      return {
+        success: true,
+        workspaces: result.rows.map((row) => ({
+          businessId: row.business_id,
+          name: row.name,
+          slug: row.slug,
+          city: row.city,
+          role: row.role_code,
+        })),
+      };
+    },
+  );
 
   // Business Tenant Routes (Fail closed: 401 without Bearer token, never trusts client tenant IDs)
   app.patch(
