@@ -4,7 +4,7 @@
 **Branch:** `feature/amal-staging-ci-security-audit`  
 **Neon project:** `amal-clean-validation` (`flat-wave-45431158`)  
 **Neon branch:** `migration-validation-3` (`br-frosty-rice-am1unmtu`)  
-**Status:** Provisioned for validation; not integrated into the AMAL application.
+**Status:** Provisioned and security-configured for validation; not integrated into the AMAL application.
 
 ## Confirmed Neon Auth state
 
@@ -12,12 +12,15 @@ Neon Managed Better Auth was provisioned on the non-production validation branch
 
 - Email/password authentication is enabled.
 - Self-service sign-up is enabled.
-- Email verification is currently not required.
-- The email verification method is configured as OTP.
-- Localhost is allowed; no trusted origins are configured.
+- Email verification is required before sign-in.
+- Verification emails are sent on sign-up and when an unverified user attempts sign-in.
+- The email verification method is OTP; automatic sign-in after verification is enabled.
+- Password reset revokes all existing sessions.
+- Localhost is allowed for development; no non-local trusted origins are configured.
 - Google OAuth credentials are not configured.
-- The configured sender is Neon Auth's shared sender, not an AMAL-branded sender.
-- An attempt to strengthen email-verification settings through the Neon account integration returned HTTP 401; those changes were not applied.
+- The application name used in auth communications is now **AMAL**.
+- The configured sender remains Neon Auth's shared sender, not an AMAL-branded sender.
+- These settings were applied successfully using the connected Neon account labelled Primary and then re-read from Neon to verify the persisted values.
 
 The Neon Auth schema is present under `neon_auth`, including `user`, `account`, `session`, `verification`, and organization-related tables.
 
@@ -30,7 +33,7 @@ Two Neon Auth identities were created and assigned Neon Auth's `admin` role:
 | `ella.tf18@gmail.com` | `b27e1ee8-dcc2-4e09-a3a0-1671765d7cad` | `admin` | No |
 | `sallahseyf@gmail.com` | `78f93490-7792-42c0-91b8-22754b3d8bd8` | `admin` | No |
 
-These were created administratively by the Neon integration, not through the public email/password sign-up flow. No password was set by that operation, and no successful password sign-in or authenticated session read-back has been demonstrated.
+These were created administratively by the Neon integration, not through the public email/password sign-up flow. No password was set by that operation. These existing administrative identities do not yet have a demonstrated email/password credential, and no successful password sign-in or authenticated session read-back has been demonstrated. Since email verification is now required, each account must complete a supported verification/password setup flow before it can sign in.
 
 A read-only join against AMAL's `public.users` and `public.memberships` tables confirmed that neither identity currently has an AMAL application user record or active business membership. Their Neon Auth `admin` role does **not** automatically grant AMAL's `is_platform_admin` flag, `PLATFORM_ADMIN` application role, or a business `OWNER` membership.
 
@@ -71,7 +74,7 @@ The integration must be implemented as a deliberate identity-provider migration:
 - No frontend or backend authentication integration code has been committed.
 - No real user has completed email/password signup, password login, or current-session read-back.
 - No AMAL user records or owner memberships have been provisioned for these two identities.
-- Email-verification settings could not be strengthened because the Neon configuration update returned HTTP 401.
+- Email-verification settings were successfully strengthened and verified on the validation branch. A previous 401 was resolved by using the connected Neon account labelled Primary.
 - The live Neon runtime database URL is not configured as a GitHub Actions secret; never use the privileged database-owner credential for CI.
 - No production database, production domain, or deployed application was changed.
 
