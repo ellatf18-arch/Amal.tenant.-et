@@ -767,10 +767,14 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
           tagline_om: string;
           whatsapp_handle: string | null;
           telegram_handle: string | null;
+          direct_telebirr_number: string | null;
+          direct_cbe_birr_number: string | null;
+          direct_cbe_account: string | null;
         }>(
           `SELECT id, name, slug, city, address, phone, is_published,
                   opening_hours, is_open, tagline_en, tagline_am, tagline_om,
-                  whatsapp_handle, telegram_handle
+                  whatsapp_handle, telegram_handle,
+                  direct_telebirr_number, direct_cbe_birr_number, direct_cbe_account
            FROM public.businesses
            WHERE id = $1 AND deleted_at IS NULL
            LIMIT 1`,
