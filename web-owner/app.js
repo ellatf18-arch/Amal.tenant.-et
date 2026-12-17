@@ -3,9 +3,12 @@
 
   const API_BASE = String(window.AMAL_API_BASE || "https://api.amal.et").replace(/\/$/, "");
   const TOKEN_KEY = "amal_owner_access_token";
+  const WORKSPACE_KEY = "amal_owner_business_workspace";
   const $ = (id) => document.getElementById(id);
   let accessToken = sessionStorage.getItem(TOKEN_KEY) || "";
   let currentBusiness = null;
+  let selectedBusinessId = sessionStorage.getItem(WORKSPACE_KEY) || "";
+  let workspaces = [];
   let categories = [];
   let products = [];
   let qrObjectUrl = "";
@@ -31,6 +34,9 @@
     accessToken = "";
     sessionStorage.removeItem(TOKEN_KEY);
     currentBusiness = null;
+    selectedBusinessId = "";
+    workspaces = [];
+    sessionStorage.removeItem(WORKSPACE_KEY);
     categories = [];
     products = [];
     if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
@@ -47,6 +53,7 @@
     const headers = new Headers(options.headers || {});
     headers.set("Accept", responseType === "blob" ? "image/svg+xml" : "application/json");
     if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+    if (accessToken && selectedBusinessId) headers.set("X-AMAL-BUSINESS-ID", selectedBusinessId);
 
     let body = options.body;
     if (body !== undefined && !(body instanceof FormData) && typeof body !== "string") {
@@ -86,6 +93,10 @@
     if (!data?.accessToken) throw new Error("The API did not return an access token.");
     accessToken = data.accessToken;
     sessionStorage.setItem(TOKEN_KEY, accessToken);
+    if (data.business?.id) {
+      selectedBusinessId = data.business.id;
+      sessionStorage.setItem(WORKSPACE_KEY, selectedBusinessId);
+    }
   }
 
   function moneyFromCents(value) {
@@ -213,7 +224,48 @@
     }
   }
 
+  async function loadWorkspaces() {
+    const result = await request("/businesses/me/workspaces");
+    workspaces = Array.isArray(result?.workspaces) ? result.workspaces : [];
+    if (!workspaces.some((workspace) => workspace.businessId === selectedBusinessId)) {
+      selectedBusinessId = workspaces.length === 1 ? workspaces[0].businessId : "";
+    }
+    if (selectedBusinessId) sessionStorage.setItem(WORKSPACE_KEY, selectedBusinessId);
+    else sessionStorage.removeItem(WORKSPACE_KEY);
+
+    const selector = $("workspace-select");
+    selector.replaceChildren();
+    selector.add(new Option("Choose a business", ""));
+    for (const workspace of workspaces) {
+      selector.add(new Option(workspace.name + " · " + workspace.city, workspace.businessId));
+    }
+    selector.value = selectedBusinessId;
+    selector.classList.toggle("hidden", workspaces.length < 2);
+  }
+
   async function loadDashboard() {
+    if (!workspaces.length) await loadWorkspaces();
+    const workspaceContent = $("workspace-content");
+    const pickerHelp = $("workspace-picker-help");
+    if (!selectedBusinessId) {
+      currentBusiness = null;
+      categories = [];
+      products = [];
+      $("business-name-display").textContent = workspaces.length
+        ? "Choose a business workspace"
+        : "No active business workspace";
+      $("business-meta").textContent = "";
+      pickerHelp.textContent = workspaces.length
+        ? "Select one of your businesses above to manage its menu. Your access is verified separately for each workspace."
+        : "Your account does not currently have an active business membership. Contact your business administrator.";
+      pickerHelp.classList.remove("hidden");
+      workspaceContent.classList.add("hidden");
+      showDashboard();
+      return;
+    }
+
+    pickerHelp.classList.add("hidden");
+    workspaceContent.classList.remove("hidden");
     const [profile, categoryResult, productResult] = await Promise.all([
       request("/businesses/me/profile"),
       request("/businesses/me/categories"),
@@ -272,6 +324,7 @@
     try {
       const result = await request("/auth/login", { method: "POST", body: payload });
       saveSession(result);
+      await loadWorkspaces();
       await loadDashboard();
       notify("Signed in.");
     } catch (error) {
@@ -296,6 +349,7 @@
     try {
       const result = await request("/auth/register", { method: "POST", body: payload });
       saveSession(result);
+      await loadWorkspaces();
       await loadDashboard();
       notify("Business created. Add categories and products to build your menu.");
     } catch (error) {
@@ -357,6 +411,19 @@
     }
   });
 
+  $("workspace-select").addEventListener("change", async () => {
+    selectedBusinessId = $("workspace-select").value;
+    if (selectedBusinessId) sessionStorage.setItem(WORKSPACE_KEY, selectedBusinessId);
+    else sessionStorage.removeItem(WORKSPACE_KEY);
+    resetProductForm();
+    try {
+      await loadDashboard();
+      if (selectedBusinessId) notify("Business workspace switched.");
+    } catch (error) {
+      notify(error.message, true);
+    }
+  });
+
   $("load-qr-button").addEventListener("click", loadQr);
 
   $("publish-button").addEventListener("click", async () => {
@@ -380,7 +447,7 @@
   });
 
   if (accessToken) {
-    loadDashboard().then(() => notify("Welcome back.")).catch((error) => {
+    loadWorkspaces().then(loadDashboard).then(() => notify("Welcome back.")).catch((error) => {
       clearSession();
       notify(error.message, true);
     });
