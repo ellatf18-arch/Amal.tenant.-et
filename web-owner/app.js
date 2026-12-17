@@ -30,6 +30,18 @@
     $("dashboard").classList.remove("hidden");
   }
 
+  function clearQrPreview() {
+    if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
+    qrObjectUrl = "";
+    $("qr-image").removeAttribute("src");
+    $("qr-image").classList.add("hidden");
+    $("qr-download").removeAttribute("href");
+    $("qr-download").classList.add("hidden");
+    $("qr-placeholder").classList.remove("hidden");
+    $("public-url").textContent = "";
+    $("public-url").removeAttribute("href");
+  }
+
   function clearSession() {
     accessToken = "";
     sessionStorage.removeItem(TOKEN_KEY);
@@ -39,12 +51,7 @@
     sessionStorage.removeItem(WORKSPACE_KEY);
     categories = [];
     products = [];
-    if (qrObjectUrl) URL.revokeObjectURL(qrObjectUrl);
-    qrObjectUrl = "";
-    $("qr-image").removeAttribute("src");
-    $("qr-image").classList.add("hidden");
-    $("qr-download").classList.add("hidden");
-    $("qr-placeholder").classList.remove("hidden");
+    clearQrPreview();
     showAuth();
   }
 
@@ -321,6 +328,7 @@
       $("qr-placeholder").classList.add("hidden");
       $("qr-download").href = qrObjectUrl;
       $("qr-download").classList.remove("hidden");
+      $("public-url").href = result.qr.public_url;
       $("public-url").textContent = result.qr.public_url;
       notify("Your menu QR code is ready.");
     } catch (error) {
@@ -452,6 +460,7 @@
   });
 
   $("workspace-select").addEventListener("change", async () => {
+    clearQrPreview();
     selectedBusinessId = $("workspace-select").value;
     if (selectedBusinessId) sessionStorage.setItem(WORKSPACE_KEY, selectedBusinessId);
     else sessionStorage.removeItem(WORKSPACE_KEY);
