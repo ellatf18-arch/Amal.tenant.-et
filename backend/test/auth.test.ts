@@ -32,7 +32,7 @@ function testConfig(overrides: Record<string, string> = {}) {
 
 test('Bearer token parser accepts HTTP whitespace and rejects malformed authorization headers', () => {
   assert.equal(
-    extractBearerToken({ headers: { authorization: 'Bearer\\t  valid-token' } } as never),
+    extractBearerToken({ headers: { authorization: 'Bearer\t  valid-token' } } as never),
     'valid-token',
   );
   assert.throws(
