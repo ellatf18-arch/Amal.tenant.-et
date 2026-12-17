@@ -1,8 +1,8 @@
 // AMAL 2027 Public Mobile-Web Menu Client (Public DTO only: zero private analytics/PII)
 const UI_COPY = {
-  EN: { open: "Open", closed: "Closed", search: "Search menu...", all: "All", allFoods: "All Foods", fasting: "Fasting (ጾም)", nonFasting: "Non-fasting", soldOut: "Sold out", emptyTitle: "No matching menu items", clear: "Clear filters", call: "Call", lowDataOn: "Low-Data: ON", lowDataOff: "Low-Data: OFF", payTitle: "Direct Business Payment Info", payNote: "Pay this business directly. AMAL does not process customer payments." },
-  AM: { open: "ክፍት ነው", closed: "ዝግ ነው", search: "ምርቶችን ይፈልጉ...", all: "ሁሉም", allFoods: "ሁሉም ምግቦች", fasting: "ጾም", nonFasting: "ፍስግ", soldOut: "አልቋል", emptyTitle: "ምንም ተዛማጅ ምርት አልተገኘም", clear: "ማጣሪያ አጽዳ", call: "ይደውሉ", lowDataOn: "ዝቅተኛ ዳታ፡ በርቷል", lowDataOff: "ዝቅተኛ ዳታ፡ ጠፍቷል", payTitle: "ቀጥታ የንግድ ክፍያ መረጃ", payNote: "ለንግዱ በቀጥታ ይክፈሉ። አመል የደንበኞችን ክፍያ አያስተላልፍም።" },
-  OM: { open: "Banaadha", closed: "Cufaamtu", search: "Meenuu keessaa barbaadi...", all: "Hunda", allFoods: "Nyaata Hunda", fasting: "Sooma", nonFasting: "Fissig", soldOut: "Dhumateera", emptyTitle: "Meenuun wal-fakkaatu hin argamne", clear: "Calaltuu haqi", call: "Bilbili", lowDataOn: "Daataa Xiqqaa: BANA", lowDataOff: "Daataa Xiqqaa: CUFA", payTitle: "Odeeffannoo Kaffaltii Kallattii", payNote: "Daldalaaf kallattiin kaffalaa. AMAL kaffaltii maamilaa hin qopheessu." }
+  EN: { open: "Open", closed: "Closed", search: "Search menu...", all: "All", allFoods: "All Foods", fasting: "Fasting (ጾም)", nonFasting: "Non-fasting", soldOut: "Sold out", emptyTitle: "No matching menu items", clear: "Clear filters", call: "Call", lowDataOn: "Low-Data: ON", lowDataOff: "Low-Data: OFF", payTitle: "Direct Business Payment Info", payNote: "Pay this business directly. AMAL does not process customer payments.", hours: "Hours" },
+  AM: { open: "ክፍት ነው", closed: "ዝግ ነው", search: "ምርቶችን ይፈልጉ...", all: "ሁሉም", allFoods: "ሁሉም ምግቦች", fasting: "ጾም", nonFasting: "ፍስግ", soldOut: "አልቋል", emptyTitle: "ምንም ተዛማጅ ምርት አልተገኘም", clear: "ማጣሪያ አጽዳ", call: "ይደውሉ", lowDataOn: "ዝቅተኛ ዳታ፡ በርቷል", lowDataOff: "ዝቅተኛ ዳታ፡ ጠፍቷል", payTitle: "ቀጥታ የንግድ ክፍያ መረጃ", payNote: "ለንግዱ በቀጥታ ይክፈሉ። አመል የደንበኞችን ክፍያ አያስተላልፍም።", hours: "የሥራ ሰዓት" },
+  OM: { open: "Banaadha", closed: "Cufaamtu", search: "Meenuu keessaa barbaadi...", all: "Hunda", allFoods: "Nyaata Hunda", fasting: "Sooma", nonFasting: "Fissig", soldOut: "Dhumateera", emptyTitle: "Meenuun wal-fakkaatu hin argamne", clear: "Calaltuu haqi", call: "Bilbili", lowDataOn: "Daataa Xiqqaa: BANA", lowDataOff: "Daataa Xiqqaa: CUFA", payTitle: "Odeeffannoo Kaffaltii Kallattii", payNote: "Daldalaaf kallattiin kaffalaa. AMAL kaffaltii maamilaa hin qopheessu.", hours: "Sa’aatii hojii" }
 };
 
 // Static fallback sample strictly labeled DEMO until connected to /api/v1/public/m/<slug>
@@ -69,6 +69,7 @@ function normalizeApiStorefront(payload, lang) {
     tagline: localized(source.tagline, lang),
     address: [source.location?.address, source.location?.city, source.location?.region, source.location?.country]
       .filter(Boolean).join(", "),
+    openingHours: source.operations?.openingHours || "",
     isOpen: source.operations?.isOpen === true,
     phone: source.contact?.phone || "",
     whatsapp: String(source.contact?.whatsapp || "").replace(/[^0-9]/g, ""),
@@ -134,9 +135,13 @@ function render() {
   document.getElementById("wa-link").classList.toggle("hidden", !s.whatsapp);
   badge.textContent = s.isOpen ? t.open : t.closed;
   badge.className = `pill ${s.isOpen ? "open" : "closed"}`;
+  document.title = `${s.name} — AMAL Digital Menu`;
   document.getElementById("venue-name").textContent = s.name;
   document.getElementById("venue-tagline").textContent = s.tagline[state.lang] || s.tagline.EN;
-  document.getElementById("venue-address").textContent = s.address;
+  document.getElementById("venue-address").textContent = [
+    s.address,
+    s.openingHours ? `${t.hours}: ${s.openingHours}` : "",
+  ].filter(Boolean).join(" · ");
   const callLink = document.getElementById("call-link");
   callLink.href = `tel:${s.phone}`;
   callLink.textContent = t.call;
