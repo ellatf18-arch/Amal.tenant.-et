@@ -7,7 +7,7 @@ import { createStructuredLogger } from '../src/logging/logger.js';
 const runtimeUrl = process.env.AMAL_NEON_RUNTIME_DATABASE_URL?.trim();
 
 test(
-  'Neon runtime connection enforces safe role and isolates concurrent transaction-local tenant identities',
+  'PostgreSQL runtime connection enforces a safe role and isolates concurrent transaction-local tenant identities',
   { skip: !runtimeUrl ? 'Set AMAL_NEON_RUNTIME_DATABASE_URL to a dedicated non-privileged amal_app_runtime login' : false },
   async () => {
     const config = loadConfig({
@@ -15,7 +15,7 @@ test(
       LOG_LEVEL: 'silent',
       DATABASE_URL: runtimeUrl,
       DB_REQUIRED: 'true',
-      DB_SSL_MODE: 'require',
+      DB_SSL_MODE: process.env.AMAL_RUNTIME_DATABASE_SSL_MODE?.trim() || 'require',
       DB_POOL_MAX: '2',
       DB_CONNECT_TIMEOUT_MS: '10000',
       DB_STATEMENT_TIMEOUT_MS: '10000',
