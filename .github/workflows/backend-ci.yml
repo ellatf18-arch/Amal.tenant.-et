@@ -97,6 +97,18 @@ jobs:
         run: |
           psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --file db/tests/postgres_security_smoke.sql
 
+      - name: Verify Node.js runtime and RLS context against disposable PostgreSQL 16
+        env:
+          PGPASSWORD: postgres
+          AMAL_TEST_DATABASE_URL: postgresql://amal_ci_runtime:amal_ci_only_runtime_password@127.0.0.1:5432/amal_ci
+          AMAL_NEON_RUNTIME_DATABASE_URL: postgresql://amal_ci_runtime:amal_ci_only_runtime_password@127.0.0.1:5432/amal_ci
+          AMAL_RUNTIME_DATABASE_SSL_MODE: disable
+        run: |
+          set -euo pipefail
+          psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --command "CREATE ROLE amal_ci_runtime LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD 'amal_ci_only_runtime_password';"
+          psql --host localhost --username postgres --dbname amal_ci --set ON_ERROR_STOP=1 --command "GRANT amal_app_runtime TO amal_ci_runtime;"
+          node --test dist-test/test/pg-integration.test.js dist-test/test/neon-runtime.integration.test.js
+
       - name: Validate deployment configuration and build production images
         working-directory: .
         run: |
