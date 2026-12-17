@@ -100,10 +100,15 @@
           <h1 id="business-name-display">Your business</h1>
           <p id="business-meta" class="muted"></p>
         </div>
-        <button id="logout-button" class="button secondary" type="button">Sign out</button>
+        <div class="workspace-controls">
+          <label for="workspace-select">Business workspace</label>
+          <select id="workspace-select" aria-label="Select business workspace"></select>
+          <button id="logout-button" class="button secondary" type="button">Sign out</button>
+        </div>
       </div>
+      <p id="workspace-picker-help" class="muted hidden" role="status"></p>
 
-      <div class="workspace-grid">
+      <div id="workspace-content" class="workspace-grid">
         <section class="panel">
           <div class="section-heading">
             <div><p class="eyebrow">01 · ORGANIZE</p><h2>Menu categories</h2></div>
