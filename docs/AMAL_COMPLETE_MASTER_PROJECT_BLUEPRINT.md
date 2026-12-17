@@ -505,3 +505,72 @@ The first cycle is deliberately a **consolidation and evidence cycle**, not a ne
 | DEC-002 | Customer payments | Direct to business | AMAL does not hold customer funds initially | Founder | Approved previously; date to reconcile | Legal/business model change |
 | DEC-003 | Subscription positioning | Standard free forever; Premium and Premium++ paid | Latest approved tier positioning | Founder | Approved previously; date to reconcile | Founder decision |
 | DEC-004 | Production changes | Explicit approval required | Protect customer data and service continuity | Founder | Ongoing | Any production release |
+
+
+## 18. Stage 1 market research — initial desk-research update (2026-12-17)
+
+### 18.1 Competitive landscape observed online
+
+Initial web research identified several providers publicly marketing QR/digital-menu products to Ethiopian food and hospitality businesses. This confirms that QR menus are an existing category, not an uncontested invention.
+
+| Provider | Publicly described offer | Strategic implication for AMAL |
+|---|---|---|
+| [Addis QR](https://addisqr.com/) | QR menu creation, bilingual menu, templates, annual Bronze–Platinum plans; public pricing shown from ETB 2,870/year | Competes directly on QR menu and localization; compare setup experience, support and plan limits |
+| [QR Menu ET](https://qrmenu.et/) | QR-only and printed-stand options; public annual prices shown from ETB 1,999 | Printed QR materials and low-friction entry offers are visible market expectations |
+| [Pharez Menu](https://pharezmenu.et/) | Digital menu, menu digitization, print services, multi-language display and optional table ordering | Service-assisted onboarding and print design are part of the competitive offer |
+| [EthioDigitalMenu](https://ethiodigitalmenu.com/) | Menu dashboard, Amharic/Afaan Oromoo/English and other languages, low-data claims, menu import and tiered plans | Regional language, low-bandwidth performance and assisted menu entry are differentiators to evaluate |
+| [Kimem](https://kimem.app/guides/qr-code-menu-ethiopia) | Public guide describes a free menu plan and paid ordering features | A free entry tier is already represented in the market; AMAL's Standard limits and upgrade value must be clear |
+| [Lemat](https://lemat.aemrotech.com/features/qr-digital-menu) | QR menu as part of broader restaurant-management software | The path from digital menu into operations is already a competitive direction |
+| [Menu.et](https://menu.et/) | Digital QR menus, multilingual presentation and online-ordering claims | The category contains multiple providers and feature sets; differentiation cannot rely on QR alone |
+
+**Evidence limitation:** these are provider-published claims and prices observed online on the research date. They do not establish independent product quality, active customer counts, market share, actual transaction prices or presence in Jimma. All price references are competitor observations, not AMAL pricing recommendations.
+
+### 18.2 Initial Jimma prospect universe
+
+Local business listings surfaced examples across the target categories, including:
+- Coffee: Kalid Coffee and Kalid Coffee 2nd Branch.
+- Restaurant / traditional food: Kts Kitchen, ሸዋ ሆቴል restaurant and Betahu Kitfo.
+- Fast food / café: Kin Burger Jimma and Green House Pizza Burger and Juice.
+- Hotel: Haile Resort Jimma, Central Jimma Hotel, Wema Hotel and Spa, Jimma Palace Hotel and Dololo International Hotel.
+- Café: Jimma Science Cafe.
+
+These are **prospect-research examples only**, not confirmed pilot customers. Directory records can be incomplete or stale. Before outreach, verify business identity, contact details, decision-maker, operating status, existing digital menu, willingness to participate and permission to use the business name in any demonstration or case study.
+
+### 18.3 Initial strategic hypotheses to test
+
+1. Owners may value a service that digitizes their existing paper menu and helps publish it, rather than requiring them to enter everything alone.
+2. Jimma-based onboarding and responsive local support may differentiate AMAL from providers whose public positioning is concentrated in Addis Ababa.
+3. Amharic and Afaan Oromoo support, accurate ETB display and low-data performance may matter to local businesses and customers.
+4. A stable QR code that does not change when the owner edits the menu is a simple, demonstrable benefit.
+5. Free Standard can reduce adoption friction, but its limits and support cost must be tightly controlled; Premium must offer a clearly measurable business benefit.
+6. The first pilot should focus on view-only menus and QR reliability. Ordering, payment collection, delivery and complex operations should not be added merely to match competitors.
+
+These are hypotheses, not validated customer findings.
+
+### 18.4 Customer discovery interview guide
+
+Ask owners/managers:
+1. How do customers currently see your menu, prices and available items?
+2. How often do prices, dishes or availability change?
+3. What does it cost—in money and staff time—to update or reprint menus?
+4. Do customers ask for a menu through WhatsApp, Facebook, Telegram or phone calls?
+5. Have you used a QR menu or website before? What worked and what failed?
+6. What concerns would prevent you from putting your menu online?
+7. Would you prefer AMAL to digitize your existing menu, or would you update it yourself?
+8. Which languages should customers be able to use?
+9. What phone, internet and staff constraints should the service accommodate?
+10. What would make you continue using the service after the first month?
+11. Which features would justify paying for an upgrade?
+12. Who approves the purchase and what evidence would they need?
+
+Do not lead respondents by promising that AMAL already supports ordering, payments or other future modules.
+
+### 18.5 Research evidence log template
+
+For each interview, record date, business type, respondent role, consent, current workflow, pain points, existing alternatives, willingness-to-pay evidence, objections, requested languages, connectivity constraints, follow-up action and confidence level. Separate direct quotations/observations from the researcher's interpretation.
+
+### 18.6 Stage 1 decision gate
+
+Do not finalize AMAL pricing or claim product-market fit from desk research. First complete owner interviews across restaurants, cafés, hotels and fast-food businesses; observe at least a few real menu-update workflows; test the QR experience with real phones and connectivity; and recruit pilot businesses with explicit consent.
+
+**Stage 1 remains IN PROGRESS.** The next evidence milestone is a documented set of local interviews and a pilot shortlist, followed by an approved first-release offer and measurable pilot targets.
