@@ -13,7 +13,7 @@ import {
   PostgresTenantMembershipResolver,
 } from '../src/security/authVerifier.js';
 import type { DatabasePool } from '../src/db/pool.js';
-import type { QueryResult } from 'pg';
+import type { QueryResult, QueryResultRow } from 'pg';
 
 function testConfig(overrides: Record<string, string> = {}) {
   return loadConfig({
@@ -193,6 +193,101 @@ test('verifyGoogleIdToken validates Google ID tokens or fails closed when unconf
   await assert.rejects(async () => {
     await verifyGoogleIdToken('malformedtoken', 'client_123');
   }, /Malformed Google ID token structure/);
+});
+
+
+
+test('authenticated workspace discovery returns only active business memberships for the signed-in user', async () => {
+  const cfg = testConfig();
+  const principal = {
+    userId: '11111111-1111-4111-8111-111111111111',
+    email: 'owner@amal.et',
+    isPlatformAdmin: false,
+    sessionId: '22222222-2222-4222-8222-222222222222',
+  };
+  const rows = [
+    {
+      business_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      name: 'Kebena Coffee',
+      slug: 'kebena-coffee',
+      city: 'Jimma',
+      role_code: 'OWNER',
+    },
+    {
+      business_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      name: 'Abdi Restaurant',
+      slug: 'abdi-restaurant',
+      city: 'Jimma',
+      role_code: 'MANAGER',
+    },
+  ];
+  const queryCalls: Array<{ sql: string; params?: readonly unknown[] }> = [];
+  const client = {
+    async query<T extends QueryResultRow = QueryResultRow>(sql: string, params?: readonly unknown[]) {
+      queryCalls.push(params === undefined ? { sql } : { sql, params });
+      return {
+        command: 'SELECT',
+        oid: 0,
+        fields: [],
+        rowCount: rows.length,
+        rows: rows as unknown as T[],
+      } as QueryResult<T>;
+    },
+  };
+  const db = {
+    isConfigured: () => true,
+    async checkHealth() {
+      return { status: 'connected', configured: true, required: false, latencyMs: 1, detail: 'OK' };
+    },
+    async query() {
+      return { command: 'SELECT', oid: 0, fields: [], rowCount: 0, rows: [] } as QueryResult<any>;
+    },
+    async withTransaction<T>(fn: (client: any) => Promise<T>) { return fn(client); },
+    async withUserTransaction<T>(userId: string, fn: (client: any) => Promise<T>) {
+      assert.equal(userId, principal.userId);
+      return fn(client);
+    },
+    async withNewUserTransaction<T>(_userId: string, fn: (client: any) => Promise<T>) { return fn(client); },
+    async withTenantTransaction<T>(_principal: any, fn: (client: any) => Promise<T>) { return fn(client); },
+    async close() {},
+  } as unknown as DatabasePool;
+
+  const { app } = buildApp({
+    config: cfg,
+    db,
+    authVerifier: { async verifyBearerToken() { return principal; } },
+    enableFastifyLogger: false,
+  });
+
+  try {
+    const response = await app.inject({
+      method: 'GET',
+      url: '/api/v1/businesses/me/workspaces',
+      headers: { authorization: 'Bearer verified-test-token' },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().workspaces, [
+      {
+        businessId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        name: 'Kebena Coffee',
+        slug: 'kebena-coffee',
+        city: 'Jimma',
+        role: 'OWNER',
+      },
+      {
+        businessId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        name: 'Abdi Restaurant',
+        slug: 'abdi-restaurant',
+        city: 'Jimma',
+        role: 'MANAGER',
+      },
+    ]);
+    assert.deepEqual(queryCalls[0]?.params, [principal.userId]);
+    assert.match(queryCalls[0]?.sql ?? '', /m\.status = 'ACTIVE'/);
+    assert.match(queryCalls[0]?.sql ?? '', /m\.user_id = \$1/);
+  } finally {
+    await app.close();
+  }
 });
 
 test('loadConfig requires secure JWT secret in production mode (fail closed)', () => {
