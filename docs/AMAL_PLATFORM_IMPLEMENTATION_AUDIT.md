@@ -18,66 +18,41 @@ The main integration gap is the source of truth: Android business, menu, members
 ## 2. Frontend and client surfaces
 
 ### Android application
+The repository includes Compose screens for public site, customer experience, business workspace, employee workspace, organization workspace, platform administration, authentication, onboarding, settings, AI/maps, shared brand components, localization, Room entities/DAO/database, DataStore preferences, and a Retrofit API service.
 
-Existing source includes:
-- Jetpack Compose screens for public site, customer experience, business workspace, employee workspace, organization workspace, platform admin, authentication, onboarding, settings, and AI/maps.
-- Shared brand components, localization resources, theme typography/colors/motion, QR encoding/export utilities, and ViewModels.
-- Room entities/DAO/database and DataStore preferences for local state.
-- A local authorization guard and entitlement engine.
-
-Important limitation:
-- The inspected `AmalViewModel` initializes and observes the Room-backed `AmalRepository`; it seeds demo users/businesses when the local database is empty.
-- `AppContainer` exposes a Retrofit `AmalApiService` configured for `https://api.amal.et/`, but the inspected app flow does not yet use it as the business/menu system of record.
-- The Android UI must not be described as server-backed tenant security until each sensitive operation is enforced by the backend and PostgreSQL RLS.
+**Integration limitation:** the inspected Android application still initializes its primary business/menu domain through the Room-backed `AmalRepository` and local demo data. `AmalApiService` is available in the app container but is not yet the system of record for the business/menu flows. Local UI authorization is not a substitute for server-enforced membership, RBAC and PostgreSQL RLS.
 
 ### Public mobile-web menu
+The public client is in `web-menu/`. It targets `https://amal.et/m/<business-slug>`, requires no customer account or app installation, adapts the backend storefront envelope, refetches localized content, escapes dynamic text, and fails closed rather than silently substituting a different demo business when a live menu is unavailable. Browser acceptance against a hosted API remains outstanding.
 
-Existing source:
-- `web-menu/index.html`
-- `web-menu/styles.css`
-- `web-menu/app.js`
+### Business-owner web portal
+A static responsive owner portal exists in `web-owner/`; it is not accurate to say the repository has no owner dashboard. It supports account registration/login, workspace discovery and switching, business profile editing, category/product CRUD, publishing, and QR retrieval/download through the backend API. It is a focused MVP portal, not yet the complete reusable multi-role web design system for all AMAL modules.
 
-The target URL is `https://amal.et/m/<business-slug>`; customers should scan with a normal camera and open the menu without installing an app or creating an account.
-
-The public client previously assigned the raw API envelope directly to a view model expecting a different shape. The client now has an explicit adapter for the current backend response, refetches localized data when the language changes, handles unavailable live menus without silently showing a different business demo, and escapes dynamic storefront text before inserting it into HTML. Browser-level verification remains outstanding.
-
-### Business-owner web dashboard and reusable web templates
-
-The repository tree contains no complete web dashboard application package (for example, no React/Next/Vite workspace or web component library). The existing static `web-menu` is a customer-facing page, not the owner dashboard.
-
-A production web workspace still needs to be designed and implemented with reusable templates for:
-- Sign-in and account recovery
-- Business onboarding and profile
-- Menu categories and products
-- Media uploads
-- QR generation/download/print
-- Subscription and manual bank-submission status
-- Team access and audit history
-
-Use the established AMAL visual system: Forest/Pine/Emerald/Mint/Gold, Plus Jakarta Sans, Noto Sans Ethiopic, responsive Bento-style dashboard, English/Amharic/Afaan Oromo, and reduced-data behavior.
+Product image upload/storage is not implemented. The public menu can render secure HTTPS media URLs only when corresponding media records already exist.
 
 ## 3. Backend implementation status
 
 The backend is a TypeScript/Fastify modular monolith using PostgreSQL, Zod validation, rate limiting, security headers, CORS, structured logging, and versioned routes.
 
-Inspected implemented route surface includes:
-- Health/readiness and API discovery
-- Email/password registration and login
-- Google ID-token verification
-- Password-reset request/confirmation
-- Logout/session revocation
-- Public published storefront retrieval
-- Business profile update through tenant transaction context
+Implemented route surface on the audited branch includes:
+- Email/password registration and login, optional atomic creation of the first unpublished business and OWNER membership.
+- Google ID-token verification with signature/JWKS and claims validation.
+- Password-reset confirmation with token consumption, password update, and session revocation; password-reset request deliberately returns 503 until verified email delivery is configured.
+- Logout/session revocation.
+- Public published storefront retrieval.
+- Authenticated active-workspace discovery and tenant-scoped business profile read/update.
+- Tenant-scoped menu category and product CRUD.
+- Owner-authorized menu publishing.
+- Primary QR record retrieval/creation and generated SVG download.
 
-Inspected incomplete routes still throw `NotImplementedError`:
-- Subscription bank-submission persistence
-- Business QR retrieval
-- Platform-admin tenant directory
-- Manual payment review
+Routes registered but deliberately incomplete (throwing `NotImplementedError`):
+- Subscription bank-submission persistence.
+- Platform-admin tenant directory.
+- Manual subscription-payment review.
 
-The OpenAPI file describes additional categories/products/media/staff/organization/admin endpoints that are not all implemented in the inspected Fastify router. The API contract must be reconciled with actual implementation before a frontend treats those endpoints as available.
+The OpenAPI document is broader than the actual route implementation. Do not treat every documented endpoint as implemented. In particular, media upload, subscription lifecycle/review, admin queues and wider staff/organization workflows remain incomplete.
 
-Security work in this branch includes strict JWT claim validation, Google JWKS signature verification and key-rotation retry, fail-closed session token-hash checks, duplicate migration-version detection, live database user/admin-claim matching, tenant transaction context for business profile writes, and atomic password-reset token consumption/password update/session revocation.
+Security work includes strict JWT claim validation, Google JWKS signature verification and key-rotation retry, fail-closed session token-hash checks, duplicate migration-version detection, live database user/admin-claim matching, tenant transaction context, and atomic password-reset token consumption. These controls still require broader adversarial tests and live compatible-database validation before production approval.
 
 ## 4. Database and persistence
 
