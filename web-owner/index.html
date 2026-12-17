@@ -111,6 +111,76 @@
       <div id="workspace-content" class="workspace-grid">
         <section class="panel">
           <div class="section-heading">
+            <div><p class="eyebrow">00 · PROFILE</p><h2>Business profile</h2></div>
+          </div>
+          <form id="profile-form" class="stack">
+            <label for="profile-name">Business name</label>
+            <input id="profile-name" required minlength="2" maxlength="120">
+            <div class="form-grid">
+              <div>
+                <label for="profile-tagline-en">Tagline (English)</label>
+                <input id="profile-tagline-en" maxlength="240">
+              </div>
+              <div>
+                <label for="profile-tagline-am">Tagline (Amharic)</label>
+                <input id="profile-tagline-am" maxlength="240">
+              </div>
+              <div class="full">
+                <label for="profile-tagline-om">Tagline (Afaan Oromo)</label>
+                <input id="profile-tagline-om" maxlength="240">
+              </div>
+            </div>
+            <label for="profile-address">Address</label>
+            <input id="profile-address" maxlength="240">
+            <div class="form-grid">
+              <div>
+                <label for="profile-phone">Business phone</label>
+                <input id="profile-phone" type="tel" maxlength="32">
+              </div>
+              <div>
+                <label for="profile-hours">Opening hours</label>
+                <input id="profile-hours" maxlength="120" placeholder="06:30 – 21:00">
+              </div>
+              <div>
+                <label for="profile-open">Business status</label>
+                <select id="profile-open">
+                  <option value="true">Open</option>
+                  <option value="false">Closed</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div>
+                <label for="profile-whatsapp">WhatsApp number</label>
+                <input id="profile-whatsapp" maxlength="64" placeholder="2519...">
+              </div>
+              <div>
+                <label for="profile-telegram">Telegram contact</label>
+                <input id="profile-telegram" maxlength="64">
+              </div>
+            </div>
+            <p class="eyebrow">DIRECT CUSTOMER PAYMENT DETAILS</p>
+            <p class="fine-print">Customers pay your business directly. AMAL does not collect or hold customer payments.</p>
+            <div class="form-grid">
+              <div>
+                <label for="profile-telebirr">Telebirr number</label>
+                <input id="profile-telebirr" maxlength="40">
+              </div>
+              <div>
+                <label for="profile-cbe-birr">CBE Birr number</label>
+                <input id="profile-cbe-birr" maxlength="40">
+              </div>
+              <div class="full">
+                <label for="profile-cbe-account">CBE account</label>
+                <input id="profile-cbe-account" maxlength="40">
+              </div>
+            </div>
+            <button class="button primary" type="submit">Save business profile</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="section-heading">
             <div><p class="eyebrow">01 · ORGANIZE</p><h2>Menu categories</h2></div>
           </div>
           <form id="category-form" class="stack">
