@@ -28,13 +28,13 @@ function makeDatabase(rows: MembershipRow[]) {
   const calls: Array<{ sql: string; params?: readonly unknown[] }> = [];
   const client: DatabaseClient = {
     async query<T extends QueryResultRow = QueryResultRow>(sql: string, params?: readonly unknown[]) {
-      calls.push({ sql, params });
+      calls.push(params === undefined ? { sql } : { sql, params });
       return {
         command: 'SELECT',
         oid: 0,
         fields: [],
         rowCount: rows.length,
-        rows: rows as T[],
+        rows: rows as unknown as T[],
       } as QueryResult<T>;
     },
   };
