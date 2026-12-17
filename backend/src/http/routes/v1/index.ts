@@ -741,6 +741,50 @@ export function registerV1Routes(app: FastifyInstance, deps: V1RouteDependencies
   );
 
   // Business Tenant Routes (Fail closed: 401 without Bearer token, never trusts client tenant IDs)
+  app.get(
+    '/api/v1/businesses/me/profile',
+    { preHandler: [requireAuth, requireBusinessEditor] },
+    async (request) => {
+      const principal = request.principal;
+      const tenant = request.tenant;
+      if (!principal) throw new AuthenticationError('Authenticated principal required');
+      if (!tenant) throw new ForbiddenError('Tenant context required');
+
+      const result = await deps.db.withTenantTransaction(
+        principal,
+        (client) => client.query<{
+          id: string;
+          name: string;
+          slug: string;
+          city: string;
+          address: string;
+          phone: string;
+          is_published: boolean;
+          opening_hours: string;
+          is_open: boolean;
+          tagline_en: string;
+          tagline_am: string;
+          tagline_om: string;
+          whatsapp_handle: string | null;
+          telegram_handle: string | null;
+        }>(
+          `SELECT id, name, slug, city, address, phone, is_published,
+                  opening_hours, is_open, tagline_en, tagline_am, tagline_om,
+                  whatsapp_handle, telegram_handle
+           FROM public.businesses
+           WHERE id = $1 AND deleted_at IS NULL
+           LIMIT 1`,
+          [tenant.businessId],
+        ),
+        tenant.businessId,
+      );
+
+      const business = result.rows[0];
+      if (!business) throw new NotFoundError('Business workspace not found');
+      return { success: true, business };
+    },
+  );
+
   app.patch(
     '/api/v1/businesses/me/profile',
     { preHandler: [requireAuth, requireBusinessEditor] },
