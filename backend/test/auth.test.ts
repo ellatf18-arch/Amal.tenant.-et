@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import crypto from 'node:crypto';
 import { buildApp } from '../src/app.js';
+import { extractBearerToken } from '../src/security/authContext.js';
 import { loadConfig } from '../src/config/env.js';
 import {
   hashPassword,
@@ -26,6 +27,23 @@ function testConfig(overrides: Record<string, string> = {}) {
     ...overrides,
   });
 }
+
+
+
+test('Bearer token parser accepts HTTP whitespace and rejects malformed authorization headers', () => {
+  assert.equal(
+    extractBearerToken({ headers: { authorization: 'Bearer\\t  valid-token' } } as never),
+    'valid-token',
+  );
+  assert.throws(
+    () => extractBearerToken({ headers: { authorization: 'Basic invalid-token' } } as never),
+    /Malformed Authorization Bearer header/,
+  );
+  assert.throws(
+    () => extractBearerToken({ headers: {} } as never),
+    /Missing Authorization Bearer header/,
+  );
+});
 
 test('password hashing with scrypt and verification works securely', async () => {
   const password = 'SecurePassword#2027!';
