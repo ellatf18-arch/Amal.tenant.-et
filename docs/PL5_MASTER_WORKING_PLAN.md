@@ -126,3 +126,39 @@ Every task records: ID/title; user and business outcome; current behavior and ev
 
 ## 11. Immediate next action
 Resolve the authoritative non-production Neon target and compare its live schema to repository migrations. Until that is settled, do not run migrations, modify database structure or connect the backend to an uncertain branch. In parallel, continue code-only review of Android/backend API integration and the MVP acceptance path.
+
+
+## 12. Database investigation update — 2026-12-17
+
+Read-only inspection across the connected Neon account links found two AMAL-related Neon projects:
+
+- `amal-clean-validation` — project `flat-wave-45431158`, with default branch `amal-validation` and child branches `migration-validation`, `migration-validation-2`, and `migration-validation-3`.
+- `my-neon-project` — project `calm-silence-00307864`, with branches named `amal-staging` and `production`.
+
+The repository's current working notes refer to both project histories. The founder must confirm which project/branch is the designated validation target before any schema writes.
+
+### Confirmed facts for migration-validation-3
+
+Read-only queries against project `flat-wave-45431158`, branch `br-frosty-rice-am1unmtu`, found:
+
+- 47 non-system tables across `public` and `neon_auth`.
+- The expected AMAL core table names are present, including `users`, `auth_sessions`, `memberships`, `businesses`, `product_categories`, and `products`.
+- `public.schema_migrations` has the expected columns `version`, `filename`, `checksum_sha256`, and `applied_at`, but currently contains zero rows.
+- RLS and FORCE RLS are enabled on most public business/tenant tables, but not on `business_categories`, `entitlement_configs`, `permissions`, `role_permissions`, `roles`, or `schema_migrations`. Some of these may be intentionally global lookup/configuration tables; their access model still needs review.
+- `amal_app_runtime` is a non-login role with SUPERUSER, BYPASSRLS, CREATEROLE and CREATEDB all false. `amal_ci_runtime_probe` can log in and has the same listed privilege flags false. `neondb_owner` is privileged and must not be used as the application runtime.
+
+### Consequence and immediate safety decision
+
+This branch is **not a clean empty migration target**: application tables already exist while migration history is empty. Do not run repository migrations against it until the schema has been reconciled and a safe baseline strategy is approved. Do not infer that the old `my-neon-project` production or staging branch is the correct target.
+
+### Updated task states
+
+| ID | Task | Status |
+|---|---|---|
+| PL5-000 | Confirm authoritative Neon project/branch | INVESTIGATING — project candidates identified; founder confirmation required |
+| PL5-001 | Reconcile migration history and live schema | BLOCKED — existing tables with empty migration ledger |
+| PL5-002 | Verify Android/backend integration boundaries | PLANNED |
+| PL5-003 | Complete Neon-to-AMAL identity mapping design and tests | PLANNED |
+| PL5-004 | Build Digital Menu + QR acceptance checklist | PLANNED |
+
+All database operations in this investigation were read-only. No migrations, data changes, branch creation or production changes were performed.
