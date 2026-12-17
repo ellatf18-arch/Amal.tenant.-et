@@ -41,6 +41,18 @@ function escapeHtml(value) {
   })[char]);
 }
 
+function safeImageUrl(value) {
+  if (!value) return "";
+  try {
+    const url = new URL(String(value), window.location.origin);
+    const sameOrigin = url.origin === window.location.origin;
+    if (url.protocol !== "https:" && !(sameOrigin && url.protocol === window.location.protocol)) return "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
 function localized(value, lang) {
   const text = String(value ?? "");
   return { [lang]: text, EN: text };
@@ -81,6 +93,7 @@ function normalizeApiStorefront(payload, lang) {
       desc: localized(product.description, lang),
       priceEtb: Number(product.priceEtb),
       dietary: product.dietaryTag || "NON_FASTING",
+      imageUrl: product.imageUrl || "",
       available: true
     }))
   };
@@ -177,7 +190,11 @@ function render() {
       const priceFmt = `ETB ${Number(i.priceEtb).toLocaleString("en-US")}`;
       const soldTag = !i.available ? `<span class="tag soldout">${t.soldOut}</span>` : "";
       const dietTag = i.dietary === "FASTING" ? `<span class="tag">${t.fasting}</span>` : "";
-      return `<article class="menu-card"><div><h3>${escapeHtml(i.name[state.lang] || i.name.EN)}</h3><p>${escapeHtml(i.desc[state.lang] || i.desc.EN)}</p>${soldTag}${dietTag}</div><div class="price">${escapeHtml(priceFmt)}</div></article>`;
+      const imageUrl = state.lowData ? "" : safeImageUrl(i.imageUrl);
+      const imageMarkup = imageUrl
+        ? `<img class="menu-card-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(i.name[state.lang] || i.name.EN)}" loading="lazy" decoding="async">`
+        : "";
+      return `<article class="menu-card"><div>${imageMarkup}<h3>${escapeHtml(i.name[state.lang] || i.name.EN)}</h3><p>${escapeHtml(i.desc[state.lang] || i.desc.EN)}</p>${soldTag}${dietTag}</div><div class="price">${escapeHtml(priceFmt)}</div></article>`;
     }).join("");
   }
 
