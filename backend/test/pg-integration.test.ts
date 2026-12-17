@@ -10,7 +10,7 @@ const logger = createStructuredLogger('silent');
 test('PostgreSQL Real Integration Test Harness (AMAL Phase 4.2)', async (t) => {
   const dbUrl = process.env.AMAL_TEST_DATABASE_URL;
   if (!dbUrl) {
-    t.skip('Skipping real PostgreSQL integration tests: AMAL_TEST_DATABASE_URL is not configured in environment. Container lacks local PostgreSQL daemon; tests run via mock stubs.');
+    t.skip('Set AMAL_TEST_DATABASE_URL to a dedicated non-privileged runtime login to enable real PostgreSQL role and RLS catalog checks.');
     return;
   }
 
