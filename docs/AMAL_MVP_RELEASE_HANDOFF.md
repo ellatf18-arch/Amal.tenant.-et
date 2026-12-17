@@ -56,7 +56,7 @@ The optional live Node-to-Neon test remains skipped until this repository secret
 - Target: the separate Neon validation project/branch, not production.
 - Login role: use a dedicated non-privileged login inheriting `amal_app_runtime`; never use `neondb_owner` or a privileged migration owner.
 
-The earlier read-only validation notes identify `amal-clean-validation / migration-validation-3` and a dedicated `amal_ci_runtime_probe` login. Confirm the target branch and role before using its connection string.
+A fresh read-only Neon metadata check confirms project `flat-wave-45431158` has branch `migration-validation-3` (`br-frosty-rice-am1unmtu`), with `amal_app_runtime` configured as `no_login` and `amal_ci_runtime_probe` configured for password authentication. No connection string or password was retrieved. Use this dedicated login for the live test only after the GitHub Actions secret is explicitly configured.
 
 Add the secret in GitHub → repository Settings → Secrets and variables → Actions → New repository secret. Obtain the connection string from Neon for the dedicated runtime login. Do not paste credentials into chat, source files, commits or pull-request comments.
 
