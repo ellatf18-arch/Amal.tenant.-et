@@ -1,29 +1,66 @@
 # AMAL Digital Menu + QR MVP — Release Handoff
 
+## Project and release scope
+
+AMAL remains the existing multi-tenant project in this repository. The first commercial release is the revenue-first Digital Menu + QR experience for Jimma businesses. The customer scans a QR code and opens `https://amal.et/m/<slug>` in a mobile browser without installing an app or creating an account.
+
+The wider AMAL vision remains a modular business platform. Orders, POS, inventory, social/communications, delivery, subscriptions, AI and automation are later phases; they must not be represented as working MVP features until implemented and tested.
+
 ## Current implementation status
 
-The feature branch contains:
-- User registration with optional atomic first-business creation and OWNER membership.
-- Tenant-scoped category/product CRUD.
-- Owner-only menu publishing.
-- Canonical public menu URL: `https://amal.et/m/<slug>`.
-- Race-safe primary QR record and generated SVG QR download.
-- Lightweight owner portal in `web-owner/`.
-- Public customer menu in `web-menu/`.
-- PostgreSQL migrations 001–011 and expanded RLS/security smoke tests.
+The current feature branch contains:
 
-GitHub Actions run `49921658936` (run #283, commit `520df5ef63422baac21634bb29f2eb686d97ec4d`) passed the JavaScript checks, backend typecheck/tests, migrations 001–011 on disposable PostgreSQL 16, and PostgreSQL tenant/security smoke tests. The separate Neon runtime test and real PostgreSQL integration test were skipped because their repository secrets were not configured.
+- Email/password registration and login, optional atomic first-business creation, and OWNER membership.
+- Tenant-scoped category/product CRUD and owner-authorized publishing.
+- Authenticated workspace discovery for the current user.
+- Explicit business workspace selection for users with multiple active memberships; the server verifies ACTIVE membership on every tenant-scoped request and never chooses an arbitrary first membership.
+- Owner portal workspace switcher and tenant-scoped business profile read/update.
+- Business profile fields for name, multilingual taglines, address, phone, opening hours, open/closed status, WhatsApp/Telegram, and direct Telebirr/CBE customer-payment details.
+- Canonical public menu URL, race-safe primary QR record, generated SVG QR download, clickable public-menu preview link, and stale QR preview clearing when switching businesses.
+- Public customer menu with EN/AM/OM labels, localized opening hours, and lazy-loaded HTTPS product images when media records already exist. Low-data mode suppresses product images.
+- Public menu data is fail-closed if the API is unavailable; no private business analytics are exposed in the customer menu.
+- PostgreSQL migrations 001–011, RLS/security smoke tests, deployment Dockerfiles, Caddy configuration, Compose model and runbook.
+- Repaired OpenAPI 3.1 specification for the implemented MVP routes.
 
-## Required GitHub Actions secret
+**Not implemented yet:** product image upload/storage; Google Sign-In UI; verified email delivery and password-reset delivery; subscriptions and manual subscription-payment review; customer ordering/payment processing; hosting, DNS and production deployment.
 
-The optional live Node-to-Neon test is skipped until this repository secret exists:
+AMAL does not collect or hold customer order payments. The public menu may show the business's own Telebirr/CBE payment details so customers pay the business directly.
+
+## Latest verified CI result
+
+GitHub Actions run [49939917227](https://github.com/ellatf18-arch/Amal.tenant.-et/actions/runs/49939917227) completed successfully for commit `216bc11c3f9964d2245a6a9d3798facc9b44d82a`.
+
+The workflow passed:
+
+- Public menu and owner portal JavaScript syntax checks.
+- Backend TypeScript typecheck and automated tests.
+- PostgreSQL 16 migrations 001–011 on a disposable CI database.
+- PostgreSQL tenant-isolation and least-privilege smoke tests.
+- Node.js runtime connection and transaction-local RLS context integration tests against disposable PostgreSQL 16.
+- Compose configuration validation, Caddyfile validation, and production backend/web Docker image builds.
+
+### Real runtime integration coverage
+
+The CI workflow now creates a temporary `amal_ci_runtime` login in its disposable PostgreSQL service. It inherits the non-login `amal_app_runtime` role and has no superuser, BYPASSRLS, CREATEDB, CREATEROLE or replication privileges.
+
+The dedicated integration step ran both `pg-integration.test.js` and `neon-runtime.integration.test.js` against that local PostgreSQL service. Both passed with zero skips. It verifies the actual Node.js `pg` pool, runtime-role safety, concurrent transaction-local user identity isolation, and clearing of RLS context when pooled connections are reused.
+
+This is real Node.js/PostgreSQL integration evidence, but it is **not** evidence of connectivity to the actual Neon project.
+
+## Remaining GitHub Actions secret for live Neon validation
+
+The optional live Node-to-Neon test remains skipped until this repository secret is configured:
 
 - Name: `AMAL_NEON_RUNTIME_DATABASE_URL`
-- Purpose: opt-in live Node.js `pg` pool integration test.
-- Target: separate Neon validation project, branch `migration-validation-3`, database `neondb`.
-- Login role: `amal_ci_runtime_probe` on the validation branch; it is a dedicated login inheriting `amal_app_runtime` and has no superuser, BYPASSRLS, CREATEDB, CREATEROLE or replication attributes. Never use `neondb_owner`.
+- Purpose: opt-in live Node.js `pg` pool and transaction-local RLS integration test.
+- Target: the separate Neon validation project/branch, not production.
+- Login role: use a dedicated non-privileged login inheriting `amal_app_runtime`; never use `neondb_owner` or a privileged migration owner.
 
-Add it in GitHub → repository Settings → Secrets and variables → Actions → New repository secret. Obtain the connection string from Neon for the dedicated runtime login. Do not paste credentials into chat, source files, commits or pull-request comments.
+The earlier read-only validation notes identify `amal-clean-validation / migration-validation-3` and a dedicated `amal_ci_runtime_probe` login. Confirm the target branch and role before using its connection string.
+
+Add the secret in GitHub → repository Settings → Secrets and variables → Actions → New repository secret. Obtain the connection string from Neon for the dedicated runtime login. Do not paste credentials into chat, source files, commits or pull-request comments.
+
+The disposable PostgreSQL CI tests no longer require an `AMAL_TEST_DATABASE_URL` repository secret; the workflow supplies its own ephemeral local test URL.
 
 ## Production backend environment
 
@@ -34,12 +71,13 @@ When production hosting is selected, configure these server-side variables in th
 | `NODE_ENV` | `production` |
 | `DB_REQUIRED` | `true` |
 | `DB_SSL_MODE` | `require` |
-| `DATABASE_URL` | Production database URL for a dedicated login inheriting `amal_app_runtime` |
+| `DATABASE_URL` | Production database URL for a dedicated non-privileged login inheriting `amal_app_runtime` |
 | `MIGRATION_DATABASE_URL` | Separate privileged migration-only URL; never expose to the API runtime |
 | `JWT_ACCESS_SECRET` | Random secret, at least 32 characters |
 | `JWT_ISSUER` | `https://api.amal.et` |
 | `JWT_AUDIENCE` | `amal-platform` |
 | `CORS_ALLOWED_ORIGINS` | `https://amal.et` (add `https://www.amal.et` only if that origin is used) |
+| `GOOGLE_CLIENT_ID` | Required only when Google Sign-In is configured |
 
 The application runtime must never connect as the migration owner. The migration CLI requires `MIGRATION_DATABASE_URL` and uses migration-only connection mode.
 
@@ -51,65 +89,44 @@ The application runtime must never connect as the migration owner. The migration
 - Rewrite `/m/:slug` to `/web-menu/index.html` while preserving the path.
 - Rewrite `/owner` to `/web-owner/index.html`.
 - Configure HTTPS and CORS for the actual deployed origin.
-- The public menu requires no customer login or app installation.
+- Public menu access requires no customer login or app installation.
 
-No hosting provider has been selected or connected for this repository, so these rewrites and DNS records have not been applied.
+No hosting provider has been selected or connected for this repository. DNS records, TLS and production rewrites have not been applied.
 
-## Remaining product/integration work
+## Remaining release gates
 
-1. Complete live Node-to-Neon runtime and pool-context integration after the Actions secret is configured.
-2. Select and configure a verified email delivery provider. Password-reset requests currently return HTTP 503 and do not create an undeliverable token.
-3. Add product image upload and business direct-payment profile editing.
-4. Configure hosting/DNS/rewrites and perform end-to-end browser tests.
-5. Review the old Neon schema mismatch and prepare a separate cutover plan. The old project remains untouched.
-
-## Safety and release status
-
-- Pull request #1 remains draft and unmerged.
-- Phase 4.2 is not approved for production.
-- No production database has been modified.
-- No production deployment has been performed.
-- The separate Neon validation branch has had idempotent migration 010/011 DDL checks applied directly; those statements remain to be replayed and recorded by the migration runner when migration credentials are configured.
-
-
-## Live preview status
-
-Ronda could not create a preview for this repository: its detector classifies the repository root as an Android project and explicitly refuses to retry with an app-folder override. The Ronda workspace can see a separate existing project, `abdmesu-maker/amal-platform`, but that is not this feature branch and should not be treated as a preview of the current code.
-
-To preview the current `web-menu/` and `web-owner/` apps in Ronda, grant the Ronda GitHub application access to the repository owner/organization or create a dedicated web-only repository. The Ronda project picker is available in the conversation; no separate repository was created.
-
-
-## Dependency pin audit
-
-The independent GitHub Actions pin checker found two mutable action tags in `.github/workflows/backend-ci.yml`. Both are now pinned to full commit SHAs:
-- `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683` (`v4.2.2`)
-- `actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020` (`v4.4.0`)
-
-The follow-up audit classified both as full commit SHAs, with zero unresolved references. This is a direct-reference format check; it does not audit transitive dependencies.
+1. Run the Node.js runtime/context-isolation test against the actual Neon validation branch using the dedicated non-privileged runtime login.
+2. Select and configure a verified email delivery provider. Password-reset requests currently return HTTP 503 and do not create an undeliverable reset token.
+3. Complete Google Sign-In in the owner UI after the client ID/provider configuration is supplied; the backend verification route exists.
+4. Implement secure product image upload/storage if the pilot requires owners to upload images. Current public-menu image rendering only consumes existing HTTPS media URLs.
+5. Configure hosting, DNS, TLS and rewrites, then perform browser end-to-end acceptance tests for registration, workspace switching, profile editing, menu CRUD, publishing, QR download and public scanning.
+6. Complete backup/restore rehearsal, monitoring, alerting, rate-limit review and operational runbooks before a real-business pilot.
+7. Review the old Neon schema mismatch and prepare a separate cutover plan. Do not run migrations against the old schema blindly.
 
 ## Validation branch observation
 
-A read-only check of `amal-clean-validation / migration-validation-3` confirmed the runtime login role and the one-primary-QR partial unique index. Its `public.schema_migrations` table currently has no rows. Therefore, this branch is not evidence that the Node migration runner has recorded migrations 001–011 there. Do not run the migration runner against this existing schema blindly; use a fresh empty validation branch for a complete migration-runner rehearsal.
+A prior read-only check of `amal-clean-validation / migration-validation-3` confirmed the runtime login role and the one-primary-QR partial unique index. Its `public.schema_migrations` table had no rows at that time. Therefore, that branch was not evidence that the Node migration runner had recorded migrations 001–011 there. Do not run the migration runner against that existing schema blindly; use a fresh empty validation branch for a complete migration-runner rehearsal.
 
+## Dependency pin audit
 
-## Latest CI confirmation
+The independent GitHub Actions pin checker reviewed the current `.github/workflows/backend-ci.yml` and classified both direct action references as full commit SHAs:
 
-GitHub Actions run `49921953734` (run #285, pull-request event for the latest handoff commit `904c0a62e482461bcc048882d8613dd298a33c2b`) completed successfully. The backend typecheck/tests, public menu and owner portal JavaScript checks, disposable PostgreSQL 16 migration run, and PostgreSQL tenant/security smoke tests all passed. The optional live Neon runtime test step completed successfully as a workflow step but did not execute its integration assertions because `AMAL_NEON_RUNTIME_DATABASE_URL` is still absent; this run does not establish live Node-to-Neon connectivity.
+- `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683`
+- `actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020`
 
-## Deployment packaging added — CI verification pending
+Result: 2 full-SHA references, 0 unresolved references. This is a direct-reference format check; it does not verify commit provenance, expand transitive dependencies or inspect workflow dependency lockfiles.
 
-The feature branch now includes a provider-neutral Docker deployment package under deploy/:
+## Live preview status
 
-- Production Node.js 22 API image with production-only dependencies and the compiled migration runner.
-- Caddy web image serving web-menu and web-owner, with routes for amal.et/owner/, amal.et/m/<slug>, and api.amal.et.
-- Docker Compose services for the API and HTTPS edge, plus a separately invoked one-shot migration service.
-- Production environment template containing placeholders only; deploy/.env.production is ignored by Git.
-- Deployment runbook covering DNS, TLS, secret separation, migration rehearsal, readiness checks and browser acceptance tests.
+Ronda previously could not create a preview for this repository: its detector classified the repository root as an Android project and refused to retry with an app-folder override. The Ronda workspace could see a separate existing project, `abdmesu-maker/amal-platform`, but that is not this feature branch and must not be treated as a preview of the current code.
 
-The backend CI workflow now triggers when web-owner/ or deploy/ changes, validates the Compose model and Caddyfile, and builds both production container images. The first run containing these new steps must pass before container packaging is considered verified.
+No separate repository was created for previewing.
 
-This package does not select a hosting provider, create a server, configure DNS, connect a production database, or deploy the application. The old Neon schema lineage remains unsuitable as a cutover target. Production remains NO-GO until the live Neon runtime test, fresh-schema migration rehearsal, verified email delivery decision, deployed-domain E2E tests, and operational checks pass.
+## Safety and release status
 
-## Container deployment CI result
-
-GitHub Actions run #288 (run ID 49927278741, commit 0eafc8819f0567389b62563740a4e73790c563d3) completed successfully. It passed the backend checks, JavaScript checks for both web clients, migrations 001–011 on disposable PostgreSQL 16, tenant/security smoke tests, Compose configuration validation, Caddyfile validation, and production backend/web Docker image builds. The optional live Neon integration remained skipped because AMAL_NEON_RUNTIME_DATABASE_URL was not configured. The later change to the root Docker ignore file and its workflow trigger is being validated separately; it does not change application code or deployment routing.
+- Pull request #1 is open, draft and unmerged.
+- Current branch: `feature/amal-staging-ci-security-audit`.
+- Latest verified commit: `216bc11c3f9964d2245a6a9d3798facc9b44d82a`.
+- No production database migration, paid infrastructure provisioning, DNS change or deployment has been performed.
+- The separate Neon validation branch is not being modified by this work.
+- Release status remains **NO-GO** until live Neon verification, provider configuration, deployed-domain E2E tests and operational checks have evidence.
