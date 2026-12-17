@@ -574,3 +574,167 @@ For each interview, record date, business type, respondent role, consent, curren
 Do not finalize AMAL pricing or claim product-market fit from desk research. First complete owner interviews across restaurants, cafés, hotels and fast-food businesses; observe at least a few real menu-update workflows; test the QR experience with real phones and connectivity; and recruit pilot businesses with explicit consent.
 
 **Stage 1 remains IN PROGRESS.** The next evidence milestone is a documented set of local interviews and a pilot shortlist, followed by an approved first-release offer and measurable pilot targets.
+
+
+## 19. Stage 1 execution pack — Jimma discovery and pilot (2026-12-17)
+
+### 19.1 What the available local evidence says
+
+Recent public directories show that Jimma has a meaningful hospitality prospect pool, but directory counts differ materially:
+- A 2026 directory listing reports 169 businesses across 54 categories, including 23 hotels, 9 restaurants and 5 bakeries/pastry shops. [Wepeko Jimma directory](https://wepeko.com/et/jimma)
+- Another directory reports 294 businesses in and around Jimma, with 37 hotels/places to stay and only one listing in its restaurant/café category. [YetAfrica Jimma directory](https://yetafrica.com/businesses/ethiopia/jimma?lang=en)
+- A 2026 coffee directory lists 41 cafés/coffee venues, while its listing quality and coverage are not independently verified. [WorldCafeMap Jimma](https://worldcafemap.com/en/ethiopia/jimma)
+- A peer-reviewed study published in 2025 reports that the Jimma City Cultural and Tourism Bureau had registered approximately 250 food establishments, broken down as 66 hotels, 79 bars/restaurants, 50 café/restaurants and 55 snack houses. This is a cited administrative figure in the study, not a verified current AMAL addressable-market count. [PLOS ONE study](https://pmc.ncbi.nlm.nih.gov/articles/PMC12121743/)
+- A separate study referring to 2021–2022 municipal health-office records reports 514 food establishments across several categories. This is older and uses a different scope, so it must not be compared directly with the later 250 figure. [Jimma University repository study](https://repository.ju.edu.et/bitstream/handle/123456789/7831/final%20Thesis%20document%20%28Je%291%20editedd.pdf?sequence=1)
+
+**Interpretation:** there is enough evidence to justify a local discovery programme, but not enough to calculate a precise current market size or market share. Build AMAL's own verified prospect database during field research.
+
+### 19.2 Initial prospect shortlist
+
+The following is an outreach research list, not a claim of customer interest or consent. Verify each business and ask for the owner/manager before any commercial pitch.
+
+| Prospect | Segment | Why interview it |
+|---|---|---|
+| Kalid Coffee — Merkato | Coffee house | Beverage/snack menu; listed multiple branch presence |
+| Kalid Coffee 2nd Branch | Coffee house / branch | Test branch-specific menus and centralized updates |
+| Kts Kitchen | Restaurant | Test a standard restaurant menu workflow |
+| Kin Burger Jimma | Fast food / café | Test product variants, combos and availability |
+| Green House Pizza Burger and Juice | Mixed fast food | Test broad menu categories and frequent changes |
+| Betahu Kitfo | Traditional restaurant | Test local dishes and language/description needs |
+| ሸዋ ሆቴል | Traditional restaurant | Test a traditional menu and familiar local workflow |
+| Jimma Science Cafe | Café / restaurant | Test mixed food and drink categories |
+| Haile Resort Jimma | Hotel / resort | Test food-and-beverage menu needs in a hotel setting |
+| Central Jimma Hotel | Hotel | Test restaurant and hospitality sub-business needs |
+| Wema Hotel and Spa | Hotel | Test hotel restaurant/menu use case |
+| Dololo International Hotel | Hotel | Test hotel food-service menu needs |
+
+Directory/listing sources for discovery include [WorldCafeMap](https://worldcafemap.com/en/ethiopia/jimma), [Wepeko restaurants](https://wepeko.com/et/jimma/restaurants), [Awaqi Jimma](https://www.awaqi-ethiopia.com/jimma) and [Baoobab Jimma](https://baoobab.com/jimma). Listing data can be stale or duplicated; validate before using it.
+
+### 19.3 Prospect selection scorecard
+
+Score each candidate from 0 to 2 for each criterion:
+- Menu complexity suitable for QR (0 = unsuitable, 2 = clear fit)
+- Frequency of menu/price changes (0 = rare/no pain, 2 = frequent pain)
+- Owner/manager accessibility (0 = unknown/unavailable, 2 = decision-maker reached)
+- Willingness to test (0 = declined, 2 = explicitly interested)
+- Content readiness (0 = no usable menu/material, 2 = menu/photos/prices available)
+- Operational readiness (0 = no staff/process owner, 2 = named person can maintain menu)
+- Strategic learning value (0 = duplicates existing sample, 2 = adds a valuable segment/branch case)
+
+Maximum score: 14. This is a prioritization aid, not an automated acceptance decision. Any business must still consent, be verified and understand the pilot scope. Select a balanced group rather than only the highest scores.
+
+### 19.4 Interview process and script
+
+**Opening statement:**  
+"We are researching a simple digital menu and QR service for businesses in Jimma. We are not asking you to buy anything during this interview. We would like to understand how you currently show menus and update prices, what is difficult, and whether a pilot would be useful. May I take notes?"
+
+**Questions:**
+1. Who is responsible for the menu and price updates?
+2. How do customers currently see the menu?
+3. How often do items, prices or availability change?
+4. What happens when a printed menu becomes outdated?
+5. How do customers ask for menus before visiting or ordering?
+6. Have you tried QR menus or a website? What happened?
+7. What problems do staff face when explaining menu items or prices?
+8. Which languages should the menu support?
+9. How reliable is mobile internet and Wi-Fi in the business?
+10. Would you prefer AMAL to digitize the menu or train your staff to update it?
+11. What would make this service worth continuing to use?
+12. What concerns would stop you from using it?
+13. Who approves a purchase or subscription?
+14. Would you consider a time-limited pilot with clear terms and no unapproved public use of your business name or photos?
+
+**Close:** confirm the next step, preferred contact method, consent boundaries and whether a follow-up demonstration is welcome. Do not imply the business has agreed to participate until it explicitly does.
+
+### 19.5 Field visit procedure
+
+1. Prepare a working demo menu and QR on at least two Android phones.
+2. Visit at a non-peak time; ask permission before speaking with the owner/manager.
+3. Explain the view-only MVP accurately; do not promise ordering, payment processing or delivery.
+4. Ask discovery questions before demonstrating.
+5. Demonstrate scan → public menu → categories/items → update by owner → same QR still works.
+6. Ask the owner to try the QR on their own phone and network.
+7. Record objections and evidence immediately after the visit.
+8. Ask permission before collecting menu photos, logos, contact details or business media.
+9. Schedule a follow-up only when invited.
+10. Update prospect status: NEW, CONTACTED, INTERVIEWED, DEMO_REQUESTED, PILOT_CANDIDATE, PILOT_ACCEPTED, DECLINED, FOLLOW_UP.
+
+### 19.6 Pilot recruitment rules
+
+Initial target: 5–10 businesses, subject to product readiness and founder capacity. A balanced first cohort could include:
+- 2 coffee houses/cafés
+- 2 restaurants, including a traditional-food business if willing
+- 1 fast-food or mixed-menu business
+- 1 hotel food-service use case only if the simpler restaurant/café workflows are stable
+
+Do not force the cohort to reach 10 if qualified businesses are not ready. A smaller, well-supported pilot is better than a larger failed launch.
+
+Pilot agreement must define:
+- Pilot duration and whether it is free or paid (founder decision required)
+- What is included and excluded
+- Menu data ownership and responsibility for accuracy
+- Who can edit and approve content
+- Data/privacy and public-display consent
+- Support channel and hours
+- QR print/placement responsibilities
+- Feedback schedule
+- Exit/export process
+- Permission for case studies, logos and testimonials (separate opt-in)
+
+### 19.7 Pilot onboarding checklist
+
+For each accepted business:
+- Verify business name and authorized owner/manager.
+- Record approved public name, address/contact fields and opening hours.
+- Collect menu categories, item names, descriptions, prices, photos and availability.
+- Confirm spelling, language and price accuracy with the business owner.
+- Create tenant workspace and least-privileged membership.
+- Configure public slug and verify it is unique.
+- Publish only owner-approved content.
+- Generate QR using the canonical public URL.
+- Scan QR from at least two different phones and one mobile-data connection.
+- Test menu load, images, language display, unavailable items and unknown slug handling.
+- Provide print-ready QR and owner instructions.
+- Train the owner or designated staff member to update the menu.
+- Record acceptance, support contact and next review date.
+
+### 19.8 Pilot success measures and exit gate
+
+Track baseline and weekly results:
+- Number of accepted businesses and published menus
+- Percentage completing onboarding without engineering intervention
+- QR scan success rate across tested devices/networks
+- Public menu load time and error rate
+- Menu update completion time
+- Number of owner-initiated updates
+- Support requests per business
+- Owner-reported usefulness and willingness to continue
+- Actual paid conversion/renewal only when a paid offer has been approved and presented
+
+Do not invent target percentages before a baseline. Set numeric targets after initial technical tests and first interviews.
+
+**Pilot exit gate:** no unresolved critical/high security or tenant-isolation defects; no QR routing failures in the agreed test matrix; owners can independently perform the promised update workflow; support process is staffed; feedback is documented; and founder explicitly approves public commercial launch.
+
+### 19.9 Research ethics and privacy
+
+- Obtain consent before recording interviews, collecting personal contact details or photographing people/property.
+- Collect only business information needed for research and onboarding.
+- Do not publish a prospect's name, logo, menu or testimonial without permission.
+- Do not infer that a directory listing means the business is interested in AMAL.
+- Keep research notes access-controlled and define retention/deletion practices.
+- Use anonymized summaries for internal product decisions where identity is not needed.
+
+### 19.10 Stage 1 next actions
+
+| ID | Action | Owner | Priority | Status |
+|---|---|---|---|---|
+| DISC-01 | Review and approve interview guide | Founder | Critical | READY FOR REVIEW |
+| DISC-02 | Verify 12 prospect records and decision-maker contacts | Founder / Sales | High | NOT STARTED |
+| DISC-03 | Conduct first 5 owner interviews | Founder / Sales | Critical | NOT STARTED |
+| DISC-04 | Record findings and score prospects | Product / Sales | High | NOT STARTED |
+| DISC-05 | Recruit initial pilot cohort with explicit consent | Founder / Sales | High | NOT STARTED |
+| DISC-06 | Agree pilot duration, support and commercial terms | Founder | Critical | NOT STARTED |
+| DISC-07 | Validate QR-to-menu journey on real phones/networks | Engineering / QA | Critical | NOT VERIFIED |
+| DISC-08 | Review MVP scope against interview evidence | Product | High | NOT STARTED |
+
+**Stage 1 status remains IN PROGRESS.** The research pack is prepared; no customer interviews, outreach or pilot commitments have been represented as completed.
