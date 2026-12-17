@@ -275,6 +275,20 @@
     categories = categoryResult.categories || [];
     products = productResult.products || [];
 
+    $("profile-name").value = currentBusiness.name || "";
+    $("profile-tagline-en").value = currentBusiness.tagline_en || "";
+    $("profile-tagline-am").value = currentBusiness.tagline_am || "";
+    $("profile-tagline-om").value = currentBusiness.tagline_om || "";
+    $("profile-address").value = currentBusiness.address || "";
+    $("profile-phone").value = currentBusiness.phone || "";
+    $("profile-hours").value = currentBusiness.opening_hours || "";
+    $("profile-open").value = String(currentBusiness.is_open !== false);
+    $("profile-whatsapp").value = currentBusiness.whatsapp_handle || "";
+    $("profile-telegram").value = currentBusiness.telegram_handle || "";
+    $("profile-telebirr").value = currentBusiness.direct_telebirr_number || "";
+    $("profile-cbe-birr").value = currentBusiness.direct_cbe_birr_number || "";
+    $("profile-cbe-account").value = currentBusiness.direct_cbe_account || "";
+
     $("business-name-display").textContent = currentBusiness.name || "Your business";
     $("business-meta").textContent = [
       currentBusiness.city,
@@ -352,6 +366,32 @@
       await loadWorkspaces();
       await loadDashboard();
       notify("Business created. Add categories and products to build your menu.");
+    } catch (error) {
+      notify(error.message, true);
+    }
+  });
+
+  $("profile-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const payload = {
+      name: $("profile-name").value.trim(),
+      taglineEn: $("profile-tagline-en").value.trim(),
+      taglineAm: $("profile-tagline-am").value.trim(),
+      taglineOm: $("profile-tagline-om").value.trim(),
+      address: $("profile-address").value.trim(),
+      phone: $("profile-phone").value.trim(),
+      openingHours: $("profile-hours").value.trim(),
+      isOpen: $("profile-open").value === "true",
+      whatsappHandle: $("profile-whatsapp").value.trim() || null,
+      telegramHandle: $("profile-telegram").value.trim() || null,
+      directTelebirrNumber: $("profile-telebirr").value.trim() || null,
+      directCbeBirrNumber: $("profile-cbe-birr").value.trim() || null,
+      directCbeAccount: $("profile-cbe-account").value.trim() || null,
+    };
+    try {
+      await request("/businesses/me/profile", { method: "PATCH", body: payload });
+      await loadDashboard();
+      notify("Business profile saved.");
     } catch (error) {
       notify(error.message, true);
     }
