@@ -86,6 +86,8 @@ body {
   background: #fff; border: 1px solid var(--border); border-radius: 18px; padding: 14px;
   display: flex; justify-content: space-between; gap: 12px; align-items: flex-start;
 }
+.menu-card > div:first-child { flex: 1; min-width: 0; }
+.menu-card-image { display: block; width: min(100%, 240px); aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; margin: 0 0 10px; background: #f1f5f2; }
 .menu-card h3 { margin: 0 0 4px; font-size: 16px; }
 .menu-card p { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
 .price { font-weight: 800; color: var(--emerald); white-space: nowrap; font-size: 15px; }
