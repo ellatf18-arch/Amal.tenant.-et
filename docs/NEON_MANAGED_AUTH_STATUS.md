@@ -94,3 +94,37 @@ The integration must be implemented as a deliberate identity-provider migration:
 - Neon Managed Better Auth and Data API SDK: https://neon.com/docs/reference/javascript-sdk
 - Neon Managed Better Auth quickstart and trusted origins: https://neon.com/docs/auth/quick-start/tanstack-router
 - Neon guide for verifying Managed Better Auth tokens with JWKS: https://neon.com/guides/llm-proxy-neon-functions
+
+
+## Validation-branch schema review (2026-12-17)
+
+A fresh read-only inspection of the actual Neon validation branch confirmed the following AMAL schema constraints:
+
+- `public.users.id` is a UUID primary key; `email` is unique; `password_hash` is nullable; `auth_provider` currently accepts only `EMAIL` or `GOOGLE`; `google_sub` is separately unique; and `is_platform_admin` is an AMAL-owned boolean.
+- `public.auth_sessions` stores AMAL session IDs, user IDs, SHA-256 token hashes, expiry, and revocation state. Its `user_id` references `public.users(id)`.
+- `public.memberships` references AMAL users and roles, and enforces active/revoked/pending state. Business and organization membership are separate from identity-provider accounts.
+- `public.roles` has explicit scope types: organization, business, branch, and platform.
+- Neon Auth has its own `neon_auth.user` and `neon_auth.session` tables. The Neon user ID is a UUID, but there is no existing foreign-key relationship from AMAL users to Neon Auth users.
+- The validation branch currently contains no AMAL user records for the two founding Neon identities and no active memberships for them (confirmed by the earlier read-only join).
+
+### Integration consequence
+
+Do **not** copy a Neon subject directly into `public.users.id` or add `NEON` to the existing `auth_provider` check constraint as a shortcut. The safer extensible design is a dedicated provider-identity mapping table with:
+
+- an AMAL `user_id` foreign key to `public.users(id)`;
+- a provider key (initially `NEON_BETTER_AUTH`);
+- the immutable external subject (`neon_auth.user.id` / verified JWT `sub`);
+- a unique constraint on (provider, external subject);
+- timestamps and an explicit verified/linking audit trail.
+
+This keeps AMAL's internal user ID stable, allows future identity providers, and prevents an unverified matching email from silently taking over an existing AMAL account. A first-time signup should create the AMAL user and provider link in one server-controlled transaction only after the Neon token has been cryptographically verified and the email-verification policy is satisfied.
+
+The AMAL platform-admin decision must remain separate from Neon Auth's `role = admin`. A reviewed AMAL-side allowlist or platform-scoped role assignment should bind to the verified provider subject and resulting AMAL user ID, with audit logging. Business-owner access remains a separate membership grant.
+
+### Runtime integration constraints confirmed
+
+The backend verifier currently accepts only AMAL-issued HS256 tokens and requires an AMAL `auth_sessions` row. It then loads `public.users` using the token subject as the AMAL user UUID. A Neon JWT cannot be passed through this verifier unchanged: its subject is a Neon identity, not an AMAL user, and its claims do not satisfy the existing AMAL token contract. The integration therefore needs a separate Neon token verifier/adapter that maps a verified Neon subject to the AMAL principal, while preserving the existing tenant membership resolver and RLS context.
+
+The owner portal is static vanilla JavaScript (`web-owner/app.js`, `index.html`, `styles.css`); there is no existing frontend package manifest in `web-owner`. The backend is TypeScript/Node and currently has no Neon Auth SDK dependency. Any SDK addition must fit the existing static asset build/serving process rather than assuming a React/Vite app.
+
+These findings are based on read-only schema and repository inspection. No SQL writes, migrations, application-code changes, or deployment actions were performed as part of this review.
